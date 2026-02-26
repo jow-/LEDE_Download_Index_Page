@@ -19,16 +19,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install xsltproc
-        run: sudo apt-get install -y xsltproc
-
       - name: Generate pages
         run: ./test.sh
+        env:
+          BASE_URL: /downloads-openwrt-org
+
+      - name: Merge data and generated trees for static hosting
+        run: |
+          mkdir -p docs/site
+          cp -a docs/data/. docs/site/
+          cp -a docs/generated/. docs/site/
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: docs
+          path: docs/site
 
   deploy:
     needs: build

@@ -279,6 +279,13 @@ footer a {
   color: #556;
   margin: 0 0 0.8em;
 }
+.hp-archive {
+  background: #fff;
+  border: 1px solid #dde;
+  border-radius: 8px;
+  padding: 1em 1.4em;
+  box-shadow: 0 1px 4px rgba(0,40,67,0.08);
+}
 .hp-archive summary {
   cursor: pointer;
   list-style: none;
@@ -467,6 +474,11 @@ footer a {
   }
   .hp-section > p {
     color: #999;
+  }
+  .hp-archive {
+    background: #1e1e38;
+    border-color: #333;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.3);
   }
   .hp-archive summary h3 {
     color: #e0e0e0;

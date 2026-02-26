@@ -4,9 +4,10 @@ generate-homepage.py - Generate the root index.html for the OpenWrt download
 server from .versions.json.
 
 Usage:
-    generate-homepage.py /path/to/.versions.json
+    generate-homepage.py [--output-root DIR] /path/to/.versions.json
 
-Generates index.html in the same directory as the given .versions.json file.
+Generates index.html in the same directory as the given .versions.json file,
+or under --output-root if specified.
 """
 
 import html
@@ -15,11 +16,12 @@ import os
 import re
 import sys
 
-STYLE_PATH = "/.style.css"
-LOGO_PATH = "/.logo.svg"
+BASE_URL = os.environ.get("BASE_URL", "")
+STYLE_PATH = f"{BASE_URL}/.style.css"
+LOGO_PATH = f"{BASE_URL}/.logo.svg"
 LOGO_IMG = f'<img src="{LOGO_PATH}" width="48" height="58" alt="OpenWrt">'
 
-FOOTER_HTML = (
+FOOTER_MAIN_HTML = (
     '<footer>Open Source Downloads supported by '
     '<a href="https://www.fastly.com/">Fastly CDN</a>.</footer>'
 )
@@ -69,7 +71,7 @@ def version_link(version, archive=False):
 
 
 
-def generate(data):
+def generate(data, footer=""):
     stable = data["stable_version"]
     oldstable = data.get("oldstable_version", "")
     all_versions = data["versions_list"]
@@ -167,7 +169,8 @@ def generate(data):
             )
         lines.append('    </ul>\n  </details>\n</div>\n')
 
-    lines.append(FOOTER_HTML)
+    if footer:
+        lines.append(footer)
     lines.append('\n</body></html>')
 
     return "".join(lines)
@@ -179,17 +182,16 @@ def he(s):
 
 
 def main():
-    # Parse optional --output flag
     args = sys.argv[1:]
-    output_path = None
-    if "--output" in args:
-        idx = args.index("--output")
-        output_path = os.path.abspath(args[idx + 1])
+    output_root = ""
+    if "--output-root" in args:
+        idx = args.index("--output-root")
+        output_root = os.path.abspath(args[idx + 1])
         args = args[:idx] + args[idx + 2:]
 
     if len(args) != 1:
         print(
-            f"Usage: {sys.argv[0]} /path/to/.versions.json [--output /path/to/index.html]",
+            f"Usage: {sys.argv[0]} [--output-root DIR] /path/to/.versions.json",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -202,14 +204,27 @@ def main():
     with open(json_path, encoding="utf-8") as f:
         data = json.load(f)
 
-    content = generate(data)
+    if output_root:
+        out_dir = output_root
+    else:
+        out_dir = os.path.dirname(json_path)
+    os.makedirs(out_dir, exist_ok=True)
 
-    if output_path is None:
-        output_path = os.path.join(os.path.dirname(json_path), "index.html")
-    tmp_path = output_path + ".tmp"
+    # index.html: mirror-friendly (no footer)
+    content = generate(data)
+    index_path = os.path.join(out_dir, "index.html")
+    tmp_path = index_path + ".tmp"
     with open(tmp_path, "w", encoding="utf-8") as f:
         f.write(content)
-    os.replace(tmp_path, output_path)
+    os.replace(tmp_path, index_path)
+
+    # index.main.html: primary server (with Fastly CDN footer)
+    main_content = generate(data, footer=FOOTER_MAIN_HTML)
+    main_path = os.path.join(out_dir, "index.main.html")
+    tmp_path = main_path + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        f.write(main_content)
+    os.replace(tmp_path, main_path)
 
 
 if __name__ == "__main__":

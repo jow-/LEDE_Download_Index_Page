@@ -4,26 +4,35 @@ generate-index.py - Generate a static HTML directory index for an OpenWrt
 download directory containing a sha256sums file.
 
 Usage:
-    generate-index.py /path/to/sha256sums
+    generate-index.py [--output-root DIR] /path/to/sha256sums
 
-Generates index.html in the same directory as the given sha256sums file.
-Intended to be called from an inotify hook or similar.
+Generates index.html alongside the sha256sums file, or under --output-root
+if specified.  Intended to be called from an inotify hook or similar.
 """
 
 import fcntl
 import html
+import json
 import os
 import re
 import sys
 import time
 from collections import Counter
 
+# When set via --output-root, generated files (HTML, JSON) go to
+# OUTPUT_ROOT/<virt_path>/ instead of alongside the source data.  Keeps
+# generated output separate from the rsync-managed download tree so
+# rsync --delete won't remove them.
+OUTPUT_ROOT = ""
+
 # Static assets served from the download root as dotfiles
-STYLE_PATH = "/.style.css"
-LOGO_PATH = "/.logo.svg"
+BASE_URL = os.environ.get("BASE_URL", "")
+STYLE_PATH = f"{BASE_URL}/.style.css"
+LOGO_PATH = f"{BASE_URL}/.logo.svg"
+SEARCH_PATH = f"{BASE_URL}/.search.js"
 LOGO_IMG = f'<img src="{LOGO_PATH}" width="40" height="48" alt="OpenWrt">'
 
-FOOTER_HTML = '<footer>Open Source Downloads supported by <a href="https://www.fastly.com/">Fastly CDN</a>.</footer>'
+FOOTER_MAIN_HTML = '<footer>Open Source Downloads supported by <a href="https://www.fastly.com/">Fastly CDN</a>.</footer>'
 
 COPY_SCRIPT = """<script>
 function copyHash(el){var h=el.parentNode.title;if(!h||h==='-')return;
@@ -45,7 +54,7 @@ HIDDEN_RE = re.compile(
     r"^/releases/faillogs/?$|"
     r"^/packages-\d\d\.\d\d/?$|"
     r"/\.[^/]+$|"
-    r"index\.html$"
+    r"index(\.main)?\.html$"
 )
 
 TARGET_RE = re.compile(
@@ -104,6 +113,17 @@ def find_prefix(entries, virt_path):
     return prefix, tuple_name
 
 
+def format_size(nbytes):
+    """Format bytes into human-readable size."""
+    if nbytes >= 1073741824:
+        return f"{nbytes / 1073741824:.1f} GB"
+    if nbytes >= 1048576:
+        return f"{nbytes / 1048576:.1f} MB"
+    if nbytes >= 1024:
+        return f"{nbytes / 1024:.1f} KB"
+    return f"{nbytes} B"
+
+
 def file_info(path):
     """Return (size_str, date_str) for a file."""
     try:
@@ -113,7 +133,7 @@ def file_info(path):
     date = time.strftime("%Y-%m-%d %H:%M", time.localtime(st.st_mtime))
     if os.path.isdir(path):
         return "-", date
-    return f"{st.st_size / 1024:.1f} KB", date
+    return format_size(st.st_size), date
 
 
 def breadcrumb(virt_path):
@@ -170,7 +190,7 @@ def row_with_href(display, href, is_dir, checksum, size, date):
 
 
 
-def generate_target_page(directory, virt_path, entries, checksums, checktype):
+def generate_target_page(directory, virt_path, entries, checksums, checktype, footer=""):
     prefix, tuple_name = find_prefix(entries, virt_path)
 
     images, metas = [], []
@@ -223,14 +243,26 @@ def generate_target_page(directory, virt_path, entries, checksums, checktype):
         lines.append(row_with_href(base, base, os.path.isdir(e), chk, size, date))
     lines.append("</table>")
 
-    lines.append(FOOTER_HTML)
+    if footer:
+        lines.append(footer)
     lines.append(COPY_SCRIPT)
     lines.append("</body></html>")
     return "\n".join(lines)
 
 
-def generate_directory_page(directory, virt_path, entries):
+SEARCH_HTML = (
+    '<div id="device-search" hidden>'
+    '<input id="ds-input" type="text" placeholder="Search for your device (e.g. Archer C7, GL-MT6000)...">'
+    '<p id="ds-status" hidden></p>'
+    '<div id="ds-results"></div>'
+    '</div>'
+)
+
+
+def generate_directory_page(directory, virt_path, entries, footer=""):
     lines = [header(virt_path)]
+    if virt_path.rstrip("/").endswith("/targets"):
+        lines.append(SEARCH_HTML)
     lines.append("<table>")
     lines.append(
         '  <tr><th class="n">File Name</th>'
@@ -253,7 +285,10 @@ def generate_directory_page(directory, virt_path, entries):
                 f'<td class="s">{size}</td><td class="d">{date}</td></tr>'
             )
     lines.append("</table>")
-    lines.append(FOOTER_HTML)
+    if footer:
+        lines.append(footer)
+    if virt_path.rstrip("/").endswith("/targets"):
+        lines.append(f'<script src="{SEARCH_PATH}"></script>')
     lines.append("</body></html>")
     return "\n".join(lines)
 
@@ -289,47 +324,197 @@ def virt_path_for(directory):
     return "/" + "/".join(parts[virt_start:]) + "/"
 
 
+def output_dir_for(source_dir):
+    """Map a source directory to its output directory.
+
+    When OUTPUT_ROOT is set, output goes to OUTPUT_ROOT/<virt_path>.
+    Otherwise, output goes alongside the source data.
+    """
+    if not OUTPUT_ROOT:
+        return source_dir
+    virt = virt_path_for(source_dir)
+    return os.path.join(OUTPUT_ROOT, virt.strip("/"))
+
+
+def atomic_write(out_dir, filename, content):
+    """Atomically write a file, creating directories as needed."""
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, filename)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(content)
+    os.replace(tmp, path)
+
+
 def generate_for_directory(directory):
-    """Generate index.html for a single directory."""
+    """Generate index.html and index.main.html for a single directory."""
     if not directory.endswith("/"):
         directory += "/"
 
-    lock_path = os.path.join(directory, ".index.lock")
-    lock_fd = open(lock_path, "w")
-    fcntl.flock(lock_fd, fcntl.LOCK_EX)
+    virt_path = virt_path_for(directory)
+    checktype, checksums = read_checksums(directory)
+    entries = list_entries(directory, virt_path)
 
-    try:
-        virt_path = virt_path_for(directory)
-        checktype, checksums = read_checksums(directory)
-        entries = list_entries(directory, virt_path)
+    if TARGET_RE.search(virt_path):
+        gen = lambda f="": generate_target_page(directory, virt_path, entries, checksums, checktype, footer=f)
+    else:
+        gen = lambda f="": generate_directory_page(directory, virt_path, entries, footer=f)
 
-        if TARGET_RE.search(virt_path):
-            content = generate_target_page(directory, virt_path, entries, checksums, checktype)
-        else:
-            content = generate_directory_page(directory, virt_path, entries)
+    out_dir = output_dir_for(directory)
+    atomic_write(out_dir, "index.html", gen())
+    atomic_write(out_dir, "index.main.html", gen(FOOTER_MAIN_HTML))
 
-        index_path = os.path.join(directory, "index.html")
-        tmp_path = os.path.join(directory, ".index.html.tmp")
-        with open(tmp_path, "w", encoding="utf-8") as f:
-            f.write(content)
-        os.replace(tmp_path, index_path)
-    finally:
-        fcntl.flock(lock_fd, fcntl.LOCK_UN)
-        lock_fd.close()
+
+ANCHOR_DIRS = {"releases", "snapshots", "backfire", "kamikaze",
+               "attitude_adjustment", "barrier_breaker", "chaos_calmer"}
+
+
+def find_release_root(directory):
+    """Find the release root and anchor directory from a target directory path.
+
+    For /home/mirror/downloads/releases/24.10.5/targets/mediatek/filogic/
+    returns ("/home/mirror/downloads/releases/24.10.5",
+             "/home/mirror/downloads/releases")
+
+    For snapshots, the release root IS the anchor dir.
+    """
+    parts = os.path.realpath(directory).rstrip("/").split("/")
+    for i, p in enumerate(parts):
+        if p in ANCHOR_DIRS:
+            anchor = "/".join(parts[:i + 1])
+            if p in ("releases",):
+                # release root is one level deeper: releases/<version>/
+                if i + 1 < len(parts):
+                    return "/".join(parts[:i + 2]), anchor
+            elif p in ("snapshots",):
+                return anchor, anchor
+            else:
+                # legacy codenames: codename/<version>/
+                if i + 1 < len(parts):
+                    return "/".join(parts[:i + 2]), anchor
+            return anchor, anchor
+    return None, None
+
+
+def generate_parent_pages(directory, release_root, anchor_dir):
+    """Walk up from directory's parent to anchor_dir, regenerating dir pages."""
+    directory = os.path.realpath(directory).rstrip("/")
+    release_root = os.path.realpath(release_root).rstrip("/")
+    anchor_dir = os.path.realpath(anchor_dir).rstrip("/")
+
+    current = os.path.dirname(directory)
+    while len(current) >= len(anchor_dir) and current.startswith(anchor_dir):
+        generate_for_directory(current)
+        if current == anchor_dir:
+            break
+        current = os.path.dirname(current)
+
+
+def atomic_write_json(out_dir, filename, data):
+    """Atomically write a JSON file."""
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, filename)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, separators=(",", ":"))
+    os.replace(tmp, path)
+
+
+def generate_json_files(release_root):
+    """Generate .targets.json and .overview.json from profiles.json files."""
+    targets_dir = os.path.join(release_root, "targets")
+    if not os.path.isdir(targets_dir):
+        return
+
+    profiles_data = []
+    for arch in sorted(os.listdir(targets_dir)):
+        arch_dir = os.path.join(targets_dir, arch)
+        if not os.path.isdir(arch_dir):
+            continue
+        for subtarget in sorted(os.listdir(arch_dir)):
+            pj = os.path.join(arch_dir, subtarget, "profiles.json")
+            if not os.path.isfile(pj):
+                continue
+            try:
+                with open(pj, encoding="utf-8") as f:
+                    profiles_data.append(json.load(f))
+            except (json.JSONDecodeError, OSError):
+                continue
+
+    if not profiles_data:
+        return
+
+    # .targets.json: {target: arch_packages}
+    targets = {}
+    for pd in profiles_data:
+        targets[pd["target"]] = pd["arch_packages"]
+
+    # .overview.json: {release, profiles: [{id, titles, target}]}
+    overview = {
+        "release": profiles_data[0]["version_number"],
+        "profiles": [],
+    }
+    for pd in profiles_data:
+        target = pd["target"]
+        for pid, pdata in pd.get("profiles", {}).items():
+            overview["profiles"].append({
+                "id": pid,
+                "titles": pdata.get("titles", []),
+                "target": target,
+            })
+
+    out_dir = output_dir_for(release_root)
+    atomic_write_json(out_dir, ".targets.json", targets)
+    atomic_write_json(out_dir, ".overview.json", overview)
 
 
 def main():
-    if len(sys.argv) != 2:
-        print(f"Usage: {sys.argv[0]} /path/to/sha256sums", file=sys.stderr)
+    global OUTPUT_ROOT
+
+    args = sys.argv[1:]
+    if "--output-root" in args:
+        idx = args.index("--output-root")
+        OUTPUT_ROOT = os.path.abspath(args[idx + 1])
+        args = args[:idx] + args[idx + 2:]
+
+    if len(args) != 1:
+        print(f"Usage: {sys.argv[0]} [--output-root DIR] /path/to/sha256sums",
+              file=sys.stderr)
         sys.exit(1)
 
-    sha256sums_path = os.path.abspath(sys.argv[1])
+    sha256sums_path = os.path.abspath(args[0])
     if not os.path.isfile(sha256sums_path):
         print(f"Error: {sha256sums_path} is not a file", file=sys.stderr)
         sys.exit(1)
 
     directory = os.path.dirname(sha256sums_path)
-    generate_for_directory(directory)
+
+    # Find release root for locking and parent page generation
+    release_root, anchor_dir = find_release_root(directory)
+
+    # Single lock per release serializes concurrent inotify events
+    lock_fd = None
+    if release_root:
+        lock_dir = output_dir_for(release_root)
+        os.makedirs(lock_dir, exist_ok=True)
+        lock_path = os.path.join(lock_dir, ".lock")
+        lock_fd = open(lock_path, "w")
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+
+    try:
+        # 1. Generate the target page
+        generate_for_directory(directory)
+
+        if release_root:
+            # 2. Regenerate parent directory pages
+            generate_parent_pages(directory, release_root, anchor_dir)
+
+            # 3. Generate .overview.json and .targets.json
+            generate_json_files(release_root)
+    finally:
+        if lock_fd:
+            fcntl.flock(lock_fd, fcntl.LOCK_UN)
+            lock_fd.close()
 
 
 if __name__ == "__main__":

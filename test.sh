@@ -13,11 +13,14 @@ cd "$(dirname "$0")"
 
 DATADIR="data"
 DOCROOT="docs"
-TARGETDIR="$DOCROOT/releases/24.10.5/targets/mediatek/filogic"
+DATAROOT="$DOCROOT/data"
+GENROOT="$DOCROOT/generated"
+TARGETDIR="$DATAROOT/releases/24.10.5/targets/mediatek/filogic"
+PKGDIR="$DATAROOT/releases/24.10.5/packages/aarch64_cortex-a53/base"
 
 # Clean previous output
 rm -rf "$DOCROOT"
-mkdir -p "$TARGETDIR"
+mkdir -p "$TARGETDIR" "$PKGDIR"
 
 # Copy source data into the target directory
 for f in "$DATADIR"/openwrt-* "$DATADIR"/config.buildinfo "$DATADIR"/feeds.buildinfo \
@@ -26,25 +29,23 @@ for f in "$DATADIR"/openwrt-* "$DATADIR"/config.buildinfo "$DATADIR"/feeds.build
     cp -f "$f" "$TARGETDIR/" 2>/dev/null || true
 done
 
-# Place .overview.json at the release level
-cp -f "$DATADIR/.overview.json" "$DOCROOT/releases/24.10.5/.overview.json"
+# Copy package data
+cp -a "$DATADIR"/packages/aarch64_cortex-a53/base/* "$PKGDIR/"
 
-# Copy static assets to the document root
-cp style.css "$DOCROOT/.style.css"
-cp openwrt_logo.svg "$DOCROOT/.logo.svg"
-cp autoindex.xslt "$DOCROOT/.autoindex.xslt"
-cp search.js "$DOCROOT/.search.js"
+# Copy static assets to the generated root (served as overlay)
+mkdir -p "$GENROOT"
+cp style.css "$GENROOT/.style.css"
+cp openwrt_logo.svg "$GENROOT/.logo.svg"
+cp search.js "$GENROOT/.search.js"
 
-# Generate pages
-python3 generate-index.py "$TARGETDIR/sha256sums"
-python3 generate-homepage.py "$DATADIR/.versions.json" --output "$DOCROOT/index.html"
+# Generate target page + parent directory pages + JSON files
+python3 generate-index.py --output-root "$GENROOT" "$TARGETDIR/sha256sums"
 
-# Generate directory listings for intermediate directories
-# (on the real server nginx+xslt handles these, but for static hosting we need HTML)
-python3 generate-dirindex.py autoindex.xslt "$DOCROOT/releases" /releases/
-python3 generate-dirindex.py autoindex.xslt "$DOCROOT/releases/24.10.5" /releases/24.10.5/
-python3 generate-dirindex.py autoindex.xslt "$DOCROOT/releases/24.10.5/targets" /releases/24.10.5/targets/
-python3 generate-dirindex.py autoindex.xslt "$DOCROOT/releases/24.10.5/targets/mediatek" /releases/24.10.5/targets/mediatek/
+# Generate package page + parent directory pages
+python3 generate-index.py --output-root "$GENROOT" "$PKGDIR/sha256sums"
+
+# Generate homepage
+python3 generate-homepage.py --output-root "$GENROOT" "$DATADIR/.versions.json"
 
 echo "Generated pages in $DOCROOT/"
 
@@ -53,7 +54,8 @@ if [ "${1:-}" = "serve" ]; then
     echo "Starting nginx on http://localhost:8080 ..."
     echo "Press Ctrl-C to stop."
     podman run --rm -p 8080:8080 \
-        -v "$(pwd)/$DOCROOT:/srv:ro" \
+        -v "$(pwd)/$GENROOT:/srv/generated:ro" \
+        -v "$(pwd)/$DATAROOT:/srv/data:ro" \
         -v "$(pwd)/test-nginx.conf:/etc/nginx/nginx.conf:ro" \
         docker.io/nginx:mainline
 fi
