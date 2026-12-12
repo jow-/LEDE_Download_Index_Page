@@ -51,6 +51,11 @@ python3 generate-index.py --output-root /tmp/generated --unsupported \
 aws s3 sync /tmp/generated/ s3://bucket/releases/19.07.10/
 ```
 
+For hosting without directory index support (e.g. plain S3), add
+`--link-index` so links to directories point at `dir/index.html` instead of
+`dir/`. `generate-releases.sh <releases dir> <output dir>` does this for a
+list of releases, adding `--unsupported` for end-of-life series.
+
 Without `--output-root` the pages are written directly next to the files, and
 the parent directory pages up to e.g. `releases/` are regenerated too.
 

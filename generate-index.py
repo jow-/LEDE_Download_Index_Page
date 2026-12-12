@@ -38,6 +38,11 @@ OUTPUT_ROOT = ""
 # OUTPUT_ROOT set, output paths are relative to it instead of the virtual path.
 TREE_TOP = ""
 
+# When set via --link-index, links to directories point at their index.html
+# explicitly (e.g. "targets/index.html" instead of "targets/"), for hosting
+# without directory index support such as plain S3.
+DIR_INDEX = ""
+
 # When set via --unsupported/--warning, shown as a banner on every page inside the release
 WARNING = ""
 DEFAULT_WARNING = (
@@ -167,7 +172,7 @@ def file_info(path):
 def breadcrumb(virt_path):
     """Breadcrumb with relative links, so pages work under any path prefix."""
     parts = [p for p in virt_path.split("/") if p]
-    up = lambda n: "../" * n or "./"
+    up = lambda n: ("../" * n or "./") + DIR_INDEX
 
     pieces = []
     for i, part in enumerate(parts):
@@ -199,7 +204,7 @@ def row(name, is_dir, checksum, size, date):
 
 def row_with_href(display, href, is_dir, checksum, size, date):
     if is_dir:
-        href_str = html.escape(href) + "/"
+        href_str = html.escape(href) + "/" + DIR_INDEX
         label = html.escape(display) + "/"
         size = "-"
         checksum = "-"
@@ -305,7 +310,7 @@ def generate_directory_page(directory, virt_path, entries, footer="", warning=""
         is_dir = os.path.isdir(e)
         if is_dir:
             lines.append(
-                f'  <tr><td class="n"><a href="{html.escape(base)}/">'
+                f'  <tr><td class="n"><a href="{html.escape(base)}/{DIR_INDEX}">'
                 f"{html.escape(base)}/</a></td>"
                 f'<td class="s">-</td><td class="d">{date}</td></tr>'
             )
@@ -546,7 +551,7 @@ def generate_tree(top):
 
 
 def main():
-    global OUTPUT_ROOT, TREE_TOP, WARNING
+    global OUTPUT_ROOT, TREE_TOP, WARNING, DIR_INDEX
 
     parser = argparse.ArgumentParser(
         description="Generate static index.html pages for OpenWrt downloads.")
@@ -560,6 +565,10 @@ def main():
              "DIR/<virtual path>/ for a sha256sums file, or mirroring the "
              "given directory 1:1 in directory mode")
     parser.add_argument(
+        "--link-index", action="store_true",
+        help="link directories as dir/index.html instead of dir/, for "
+             "hosting without directory index support (e.g. S3)")
+    parser.add_argument(
         "--unsupported", action="store_true",
         help="show an 'unsupported release, use with caution' banner on "
              "the release pages")
@@ -570,6 +579,8 @@ def main():
 
     if args.output_root:
         OUTPUT_ROOT = os.path.realpath(args.output_root)
+    if args.link_index:
+        DIR_INDEX = "index.html"
     WARNING = args.warning or (DEFAULT_WARNING if args.unsupported else "")
 
     path = os.path.abspath(args.path)
