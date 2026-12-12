@@ -1,18 +1,20 @@
 #!/bin/sh
-# Generate static index pages for a list of releases, one output folder per
-# release, mirroring the data layout 1:1 (ready to upload next to the files,
-# e.g. to S3).
+# Generate static index pages for an archive of releases, e.g. on S3. The
+# output mirrors the bucket root, ready to upload next to the files:
 #
 # Usage:
 #   ./generate-releases.sh /path/to/downloads/releases /path/to/output
 #
 # Result:
-#   /path/to/output/19.07.10/index.html
-#   /path/to/output/19.07.10/targets/ath79/generic/index.html
+#   /path/to/output/index.html                     root page, lists releases/
+#   /path/to/output/releases/index.html            lists the generated releases
+#   /path/to/output/releases/19.07.10/index.html
+#   /path/to/output/releases/19.07.10/targets/ath79/generic/index.html
 #   ...
-#   upload with e.g.: aws s3 sync /path/to/output/ s3://bucket/releases/
+#   upload with e.g.: aws s3 sync /path/to/output/ s3://bucket/
 #
-# Releases of unsupported series get the "no longer supported" banner.
+# Links point at index.html explicitly (S3 has no directory index). Releases
+# of unsupported series get the "no longer supported" banner.
 
 set -eu
 
@@ -26,9 +28,12 @@ OUTPUT_DIR=$2
 GENERATE="$(cd "$(dirname "$0")" && pwd)/generate-index.py"
 
 # Series that no longer receive security updates
-UNSUPPORTED_SERIES="19.07 21.02 22.03 23.05"
+UNSUPPORTED_SERIES="17.01 18.06 19.07 21.02 22.03 23.05"
 
 RELEASES="
+17.01.1 17.01.2 17.01.3 17.01.4 17.01.5 17.01.6 17.01.7
+18.06.0 18.06.1 18.06.2 18.06.3 18.06.4 18.06.5 18.06.6 18.06.7 18.06.8
+18.06.9
 19.07.0 19.07.1 19.07.2 19.07.3 19.07.4 19.07.5 19.07.6 19.07.7 19.07.8
 19.07.9 19.07.10
 21.02.0-rc2 21.02.0-rc3 21.02.0-rc4 21.02.0 21.02.1 21.02.2 21.02.3 21.02.4
@@ -50,6 +55,7 @@ packages-23.05 packages-24.10
 # "lastupdate" is a plain file, nothing to generate
 
 failed=""
+generated=""
 for rel in $RELEASES; do
     src="$RELEASES_DIR/$rel"
     if [ ! -d "$src" ]; then
@@ -60,16 +66,39 @@ for rel in $RELEASES; do
     # 19.07.10 -> 19.07, faillogs-21.02 -> 21.02, packages-17.01 -> 17.01
     series=$(echo "$rel" | sed -n 's/^[a-z-]*\([0-9][0-9]\.[0-9][0-9]\).*/\1/p')
     set --
-    case " $UNSUPPORTED_SERIES 17.01 18.06 " in
+    case " $UNSUPPORTED_SERIES " in
         *" $series "*) set -- --unsupported ;;
     esac
 
     echo "generate $rel $*"
-    if ! python3 "$GENERATE" --output-root "$OUTPUT_DIR/$rel" --link-index "$@" "$src"; then
+    if python3 "$GENERATE" --output-root "$OUTPUT_DIR/releases/$rel" --link-index "$@" "$src"; then
+        generated="$generated $rel"
+    else
         echo "FAILED $rel" >&2
         failed="$failed $rel"
     fi
 done
+
+# Overview pages: the root page and releases/, listing only what was
+# generated above. Built from symlinks, which generate-index.py lists (with
+# the real dates) but does not descend into, so only these two pages are
+# written.
+if [ -n "$generated" ]; then
+    LISTING=$(mktemp -d)
+    trap 'rm -rf "$LISTING"' EXIT
+    mkdir "$LISTING/releases" "$LISTING/root"
+    for rel in $generated; do
+        ln -s "$(cd "$RELEASES_DIR/$rel" && pwd)" "$LISTING/releases/$rel"
+    done
+    ln -s "$(cd "$RELEASES_DIR" && pwd)" "$LISTING/root/releases"
+
+    echo "generate releases/ overview"
+    python3 "$GENERATE" --output-root "$OUTPUT_DIR/releases" --link-index \
+        --virt-path /releases/ "$LISTING/releases"
+    echo "generate root overview"
+    python3 "$GENERATE" --output-root "$OUTPUT_DIR" --link-index \
+        --virt-path / "$LISTING/root"
+fi
 
 if [ -n "$failed" ]; then
     echo "Failed:$failed" >&2

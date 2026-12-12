@@ -38,6 +38,10 @@ OUTPUT_ROOT = ""
 # OUTPUT_ROOT set, output paths are relative to it instead of the virtual path.
 TREE_TOP = ""
 
+# Directory mode: virtual path of TREE_TOP set via --virt-path, overriding the
+# anchor-based detection (e.g. "/" for the root page of an archive).
+VIRT_TOP = ""
+
 # When set via --link-index, links to directories point at their index.html
 # explicitly (e.g. "targets/index.html" instead of "targets/"), for hosting
 # without directory index support such as plain S3.
@@ -350,6 +354,10 @@ def list_entries(directory, virt_path):
 
 def virt_path_for(directory):
     """Derive the virtual URL path from a physical directory path."""
+    if TREE_TOP and VIRT_TOP:
+        rel = os.path.relpath(os.path.realpath(directory), TREE_TOP)
+        virt = VIRT_TOP.strip("/") + ("" if rel == "." else "/" + rel)
+        return "/" + virt.strip("/") + "/" if virt.strip("/") else "/"
     parts = directory.rstrip("/").split("/")
     for i, p in enumerate(parts):
         if p in ANCHOR_DIRS:
@@ -551,7 +559,7 @@ def generate_tree(top):
 
 
 def main():
-    global OUTPUT_ROOT, TREE_TOP, WARNING, DIR_INDEX
+    global OUTPUT_ROOT, TREE_TOP, VIRT_TOP, WARNING, DIR_INDEX
 
     parser = argparse.ArgumentParser(
         description="Generate static index.html pages for OpenWrt downloads.")
@@ -564,6 +572,11 @@ def main():
         help="write generated files to DIR instead of alongside the data: "
              "DIR/<virtual path>/ for a sha256sums file, or mirroring the "
              "given directory 1:1 in directory mode")
+    parser.add_argument(
+        "--virt-path", metavar="PATH", default="",
+        help="directory mode: URL path of the given directory used in titles "
+             "and breadcrumbs (e.g. / or /releases/), instead of detecting it "
+             "from anchor directory names")
     parser.add_argument(
         "--link-index", action="store_true",
         help="link directories as dir/index.html instead of dir/, for "
@@ -579,6 +592,7 @@ def main():
 
     if args.output_root:
         OUTPUT_ROOT = os.path.realpath(args.output_root)
+    VIRT_TOP = args.virt_path
     if args.link_index:
         DIR_INDEX = "index.html"
     WARNING = args.warning or (DEFAULT_WARNING if args.unsupported else "")

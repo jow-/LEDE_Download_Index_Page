@@ -54,7 +54,11 @@ aws s3 sync /tmp/generated/ s3://bucket/releases/19.07.10/
 For hosting without directory index support (e.g. plain S3), add
 `--link-index` so links to directories point at `dir/index.html` instead of
 `dir/`. `generate-releases.sh <releases dir> <output dir>` does this for a
-list of releases, adding `--unsupported` for end-of-life series.
+list of releases, adding `--unsupported` for end-of-life series, and also
+writes a root page and a `releases/` overview listing only the generated
+releases. Its output mirrors the bucket root (`aws s3 sync <output dir>/
+s3://bucket/`). `--virt-path PATH` sets the URL path shown in titles and
+breadcrumbs when it can't be derived from the directory names.
 
 Without `--output-root` the pages are written directly next to the files, and
 the parent directory pages up to e.g. `releases/` are regenerated too.
