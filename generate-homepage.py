@@ -10,16 +10,20 @@ Generates index.html in the same directory as the given .versions.json file,
 or under --output-root if specified.
 """
 
+import base64
 import html
 import json
 import os
 import re
 import sys
 
-BASE_URL = os.environ.get("BASE_URL", "")
-STYLE_PATH = f"{BASE_URL}/.style.css"
-LOGO_PATH = f"{BASE_URL}/.logo.svg"
-LOGO_IMG = f'<img src="{LOGO_PATH}" width="48" height="58" alt="OpenWrt">'
+# Assets are embedded so the page is standalone
+ASSET_DIR = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(ASSET_DIR, "style.css")) as f:
+    STYLE_HTML = f"<style>\n{f.read()}</style>"
+with open(os.path.join(ASSET_DIR, "openwrt_logo.svg"), "rb") as f:
+    LOGO_URI = "data:image/svg+xml;base64," + base64.b64encode(f.read()).decode("ascii")
+LOGO_IMG = f'<img src="{LOGO_URI}" width="48" height="58" alt="OpenWrt">'
 
 FOOTER_MAIN_HTML = (
     '<footer>Open Source Downloads supported by '
@@ -87,7 +91,7 @@ def generate(data, footer=""):
         '<!DOCTYPE html>\n<html lang="en"><head>\n'
         '<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        f'<link rel="stylesheet" href="{STYLE_PATH}">\n'
+        f'{STYLE_HTML}\n'
         '<title>OpenWrt Downloads</title></head>\n'
         '<body>\n'
     )

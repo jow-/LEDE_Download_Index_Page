@@ -31,6 +31,33 @@ In addition to the target page itself, the script:
 - Generates **`.overview.json`** and **`.targets.json`** at the release root by
   aggregating per-target `profiles.json` files
 
+Pages are fully self-contained: CSS, JavaScript and the logo are embedded in
+each `index.html`, and all links are relative. A generated tree can therefore
+be moved into the data directory, synced to mirrors or archived as-is.
+
+### One-off generation (e.g. before archiving an old release)
+
+Pass a directory instead of a `sha256sums` file to recursively generate pages
+for every directory below it (plus the JSON files). With `--output-root`, the
+output folder mirrors the given folder 1:1. Only the given folder is
+covered, and the source tree is never written to:
+
+```shell
+python3 generate-index.py --output-root /tmp/generated --unsupported \
+  /home/mirror/downloads/releases/19.07.10
+# /tmp/generated/index.html                      -> index of 19.07.10/
+# /tmp/generated/targets/ath79/generic/index.html -> ...
+# upload the pages next to the files, e.g.
+aws s3 sync /tmp/generated/ s3://bucket/releases/19.07.10/
+```
+
+Without `--output-root` the pages are written directly next to the files, and
+the parent directory pages up to e.g. `releases/` are regenerated too.
+
+`--unsupported` adds a banner ("This release is no longer supported ... use it
+with caution") to every page of the release; use `--warning TEXT` for a custom
+message. Both options work in either mode.
+
 Two HTML files are written per directory: `index.html` (for mirrors) and
 `index.main.html` (for the primary server, includes a Fastly CDN footer). Nginx
 is configured to prefer `index.main.html`.

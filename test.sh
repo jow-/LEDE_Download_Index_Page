@@ -32,12 +32,6 @@ done
 # Copy package data
 cp -a "$DATADIR"/packages/aarch64_cortex-a53/base/* "$PKGDIR/"
 
-# Copy static assets to the generated root (served as overlay)
-mkdir -p "$GENROOT"
-cp style.css "$GENROOT/.style.css"
-cp openwrt_logo.svg "$GENROOT/.logo.svg"
-cp search.js "$GENROOT/.search.js"
-
 # Generate target page + parent directory pages + JSON files
 python3 generate-index.py --output-root "$GENROOT" "$TARGETDIR/sha256sums"
 

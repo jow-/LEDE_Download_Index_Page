@@ -4,33 +4,61 @@ generate-index.py - Generate a static HTML directory index for an OpenWrt
 download directory containing a sha256sums file.
 
 Usage:
-    generate-index.py [--output-root DIR] /path/to/sha256sums
+    generate-index.py [--output-root DIR] [--unsupported | --warning TEXT] /path/to/sha256sums
+    generate-index.py [--output-root DIR] [--unsupported | --warning TEXT] /path/to/directory
 
-Generates index.html alongside the sha256sums file, or under --output-root
-if specified.  Intended to be called from an inotify hook or similar.
+Given a sha256sums file, generates index.html for its directory plus all
+parent directories (inotify mode).  Given a directory, recursively generates
+index.html for every directory below it (one-off mode, e.g. before archiving
+an old release).
+
+Output goes alongside the data, or under --output-root if specified.  In
+directory mode, --output-root mirrors the given directory 1:1 (DIR/index.html
+is the index of the given directory) and nothing outside it is generated, so
+the output can be uploaded as-is next to the files, e.g. to S3.  Pages
+are fully self-contained (CSS, JS and logo embedded, relative links only), so
+a generated tree can be moved/merged into the data tree or synced to mirrors.
 """
 
+import argparse
+import base64
 import fcntl
 import html
 import json
 import os
 import re
-import sys
 import time
 from collections import Counter
 
 # When set via --output-root, generated files (HTML, JSON) go to
-# OUTPUT_ROOT/<virt_path>/ instead of alongside the source data.  Keeps
-# generated output separate from the rsync-managed download tree so
-# rsync --delete won't remove them.
+# OUTPUT_ROOT/<virt_path>/ instead of alongside the source data.
 OUTPUT_ROOT = ""
 
-# Static assets served from the download root as dotfiles
-BASE_URL = os.environ.get("BASE_URL", "")
-STYLE_PATH = f"{BASE_URL}/.style.css"
-LOGO_PATH = f"{BASE_URL}/.logo.svg"
-SEARCH_PATH = f"{BASE_URL}/.search.js"
-LOGO_IMG = f'<img src="{LOGO_PATH}" width="40" height="48" alt="OpenWrt">'
+# Directory mode: the (resolved) directory given on the command line.  With
+# OUTPUT_ROOT set, output paths are relative to it instead of the virtual path.
+TREE_TOP = ""
+
+# When set via --unsupported/--warning, shown as a banner on every page inside the release
+WARNING = ""
+DEFAULT_WARNING = (
+    "This release is no longer supported and does not receive security "
+    "updates. Use it with caution and upgrade to a supported release if possible."
+)
+
+# Assets are embedded into every page so each index.html is standalone
+ASSET_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def read_asset(name, mode="r"):
+    with open(os.path.join(ASSET_DIR, name), mode) as f:
+        return f.read()
+
+
+STYLE_HTML = f"<style>\n{read_asset('style.css')}</style>"
+SEARCH_SCRIPT = f"<script>\n{read_asset('search.js')}</script>"
+LOGO_URI = "data:image/svg+xml;base64," + base64.b64encode(
+    read_asset("openwrt_logo.svg", "rb")).decode("ascii")
+LOGO_IMG = f'<img src="{LOGO_URI}" width="40" height="48" alt="OpenWrt">'
 
 FOOTER_MAIN_HTML = '<footer>Open Source Downloads supported by <a href="https://www.fastly.com/">Fastly CDN</a>.</footer>'
 
@@ -137,28 +165,31 @@ def file_info(path):
 
 
 def breadcrumb(virt_path):
+    """Breadcrumb with relative links, so pages work under any path prefix."""
     parts = [p for p in virt_path.split("/") if p]
-    if not parts:
-        return f'{LOGO_IMG} Index of <a href="/"><em>(root)</em></a> /'
+    up = lambda n: "../" * n or "./"
 
     pieces = []
     for i, part in enumerate(parts):
-        href = "/" + "/".join(parts[: i + 1]) + "/"
+        href = up(len(parts) - 1 - i)
         pieces.append(f'<a href="{href}">{html.escape(part)}</a>')
 
-    root = '<a href="/"><em>(root)</em></a>'
-    return f"{LOGO_IMG} Index of {root} / {' / '.join(pieces)} /"
+    root = f'<a href="{up(len(parts))}"><em>(root)</em></a>'
+    return f"{LOGO_IMG} Index of {' / '.join([root] + pieces)} /"
 
 
-def header(virt_path):
-    return (
+def header(virt_path, warning=""):
+    lines = [
         f"<!DOCTYPE html>\n<html><head>\n"
         f'<meta charset="utf-8">\n'
         f'<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        f'<link rel="stylesheet" href="{STYLE_PATH}">\n'
+        f"{STYLE_HTML}\n"
         f"<title>Index of {html.escape(virt_path)}</title></head>\n"
         f"<body>\n<h1>{breadcrumb(virt_path)}</h1>\n<hr>"
-    )
+    ]
+    if warning:
+        lines.append(f'<p class="warning"><b>Warning:</b> {html.escape(warning)}</p>')
+    return "\n".join(lines)
 
 
 def row(name, is_dir, checksum, size, date):
@@ -190,7 +221,7 @@ def row_with_href(display, href, is_dir, checksum, size, date):
 
 
 
-def generate_target_page(directory, virt_path, entries, checksums, checktype, footer=""):
+def generate_target_page(directory, virt_path, entries, checksums, checktype, footer="", warning=""):
     prefix, tuple_name = find_prefix(entries, virt_path)
 
     images, metas = [], []
@@ -201,7 +232,7 @@ def generate_target_page(directory, virt_path, entries, checksums, checktype, fo
         else:
             metas.append(e)
 
-    lines = [header(virt_path)]
+    lines = [header(virt_path, warning)]
 
     lines.append(
         f"  <h2>Image Files</h2>\n"
@@ -259,8 +290,8 @@ SEARCH_HTML = (
 )
 
 
-def generate_directory_page(directory, virt_path, entries, footer=""):
-    lines = [header(virt_path)]
+def generate_directory_page(directory, virt_path, entries, footer="", warning=""):
+    lines = [header(virt_path, warning)]
     if virt_path.rstrip("/").endswith("/targets"):
         lines.append(SEARCH_HTML)
     lines.append("<table>")
@@ -288,7 +319,7 @@ def generate_directory_page(directory, virt_path, entries, footer=""):
     if footer:
         lines.append(footer)
     if virt_path.rstrip("/").endswith("/targets"):
-        lines.append(f'<script src="{SEARCH_PATH}"></script>')
+        lines.append(SEARCH_SCRIPT)
     lines.append("</body></html>")
     return "\n".join(lines)
 
@@ -315,23 +346,30 @@ def list_entries(directory, virt_path):
 def virt_path_for(directory):
     """Derive the virtual URL path from a physical directory path."""
     parts = directory.rstrip("/").split("/")
-    virt_start = 0
     for i, p in enumerate(parts):
-        if p in ("releases", "snapshots", "backfire", "kamikaze",
-                 "attitude_adjustment", "barrier_breaker", "chaos_calmer"):
-            virt_start = i
-            break
-    return "/" + "/".join(parts[virt_start:]) + "/"
+        if p in ANCHOR_DIRS:
+            return "/" + "/".join(parts[i:]) + "/"
+    if TREE_TOP:
+        # No anchor dir in the path: name pages relative to the given
+        # directory instead of leaking the full filesystem path
+        rel = os.path.relpath(os.path.realpath(directory), TREE_TOP)
+        virt = os.path.basename(TREE_TOP) + ("" if rel == "." else "/" + rel)
+        return "/" + virt + "/"
+    return "/" + "/".join(parts) + "/"
 
 
 def output_dir_for(source_dir):
     """Map a source directory to its output directory.
 
-    When OUTPUT_ROOT is set, output goes to OUTPUT_ROOT/<virt_path>.
+    When OUTPUT_ROOT is set, output goes to OUTPUT_ROOT/<virt_path>, or in
+    directory mode to OUTPUT_ROOT/<path relative to the given directory>.
     Otherwise, output goes alongside the source data.
     """
     if not OUTPUT_ROOT:
         return source_dir
+    if TREE_TOP:
+        rel = os.path.relpath(os.path.realpath(source_dir), TREE_TOP)
+        return os.path.normpath(os.path.join(OUTPUT_ROOT, rel))
     virt = virt_path_for(source_dir)
     return os.path.join(OUTPUT_ROOT, virt.strip("/"))
 
@@ -355,10 +393,15 @@ def generate_for_directory(directory):
     checktype, checksums = read_checksums(directory)
     entries = list_entries(directory, virt_path)
 
+    # The warning concerns a release, so keep it off the anchor listing
+    # (e.g. releases/) which lists all releases
+    _, anchor_dir = find_release_root(directory)
+    warning = WARNING if os.path.realpath(directory) != anchor_dir else ""
+
     if TARGET_RE.search(virt_path):
-        gen = lambda f="": generate_target_page(directory, virt_path, entries, checksums, checktype, footer=f)
+        gen = lambda f="": generate_target_page(directory, virt_path, entries, checksums, checktype, footer=f, warning=warning)
     else:
-        gen = lambda f="": generate_directory_page(directory, virt_path, entries, footer=f)
+        gen = lambda f="": generate_directory_page(directory, virt_path, entries, footer=f, warning=warning)
 
     out_dir = output_dir_for(directory)
     atomic_write(out_dir, "index.html", gen())
@@ -468,26 +511,76 @@ def generate_json_files(release_root):
     atomic_write_json(out_dir, ".overview.json", overview)
 
 
+def inside(path, top):
+    return path == top or path.startswith(top.rstrip("/") + "/")
+
+
+def generate_tree(top):
+    """One-off mode: generate pages for every directory below top.
+
+    With OUTPUT_ROOT the output mirrors top and only covers top itself: no
+    parent pages, and JSON only for release roots inside top.
+    """
+    release_roots = set()
+    for directory, dirs, _ in os.walk(top):
+        dirs[:] = sorted(
+            d for d in dirs
+            if not d.startswith(".")
+            # don't descend into the output dir if it lies inside top
+            and not (OUTPUT_ROOT and os.path.realpath(os.path.join(directory, d)) == OUTPUT_ROOT))
+        generate_for_directory(directory)
+        release_root, _ = find_release_root(directory)
+        if release_root:
+            release_roots.add(release_root)
+    if not release_roots:
+        # No anchor dir in the path: treat the given directory as the release
+        release_roots.add(top)
+
+    if not OUTPUT_ROOT:
+        release_root, anchor_dir = find_release_root(top)
+        if release_root:
+            generate_parent_pages(top, release_root, anchor_dir)
+    for release_root in sorted(release_roots):
+        if not OUTPUT_ROOT or inside(release_root, top):
+            generate_json_files(release_root)
+
+
 def main():
-    global OUTPUT_ROOT
+    global OUTPUT_ROOT, TREE_TOP, WARNING
 
-    args = sys.argv[1:]
-    if "--output-root" in args:
-        idx = args.index("--output-root")
-        OUTPUT_ROOT = os.path.abspath(args[idx + 1])
-        args = args[:idx] + args[idx + 2:]
+    parser = argparse.ArgumentParser(
+        description="Generate static index.html pages for OpenWrt downloads.")
+    parser.add_argument(
+        "path",
+        help="sha256sums file (generate its directory and parents) or "
+             "directory (recursively generate everything below it)")
+    parser.add_argument(
+        "--output-root", metavar="DIR",
+        help="write generated files to DIR instead of alongside the data: "
+             "DIR/<virtual path>/ for a sha256sums file, or mirroring the "
+             "given directory 1:1 in directory mode")
+    parser.add_argument(
+        "--unsupported", action="store_true",
+        help="show an 'unsupported release, use with caution' banner on "
+             "the release pages")
+    parser.add_argument(
+        "--warning", metavar="TEXT", default="",
+        help="show a warning banner with custom TEXT on the release pages")
+    args = parser.parse_args()
 
-    if len(args) != 1:
-        print(f"Usage: {sys.argv[0]} [--output-root DIR] /path/to/sha256sums",
-              file=sys.stderr)
-        sys.exit(1)
+    if args.output_root:
+        OUTPUT_ROOT = os.path.realpath(args.output_root)
+    WARNING = args.warning or (DEFAULT_WARNING if args.unsupported else "")
 
-    sha256sums_path = os.path.abspath(args[0])
-    if not os.path.isfile(sha256sums_path):
-        print(f"Error: {sha256sums_path} is not a file", file=sys.stderr)
-        sys.exit(1)
+    path = os.path.abspath(args.path)
+    if os.path.isdir(path):
+        TREE_TOP = os.path.realpath(path)
+        generate_tree(TREE_TOP)
+        return
+    if not os.path.isfile(path):
+        parser.error(f"{path} is not a file or directory")
 
-    directory = os.path.dirname(sha256sums_path)
+    directory = os.path.dirname(path)
 
     # Find release root for locking and parent page generation
     release_root, anchor_dir = find_release_root(directory)

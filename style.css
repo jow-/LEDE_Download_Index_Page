@@ -102,6 +102,15 @@ a:hover, a:active, a:focus {
 .chk:hover {
   color: #00ace2;
 }
+.warning {
+  background: #fff3cd;
+  border: 1px solid #f0ad4e;
+  border-left: 4px solid #f0ad4e;
+  border-radius: 5px;
+  color: #664d03;
+  padding: 0.6em 1em;
+  margin: 1em 0;
+}
 footer {
   font-size: 80%;
   text-align: right;
@@ -389,6 +398,11 @@ footer a {
   }
   .chk:hover {
     color: #4dc9f6;
+  }
+  .warning {
+    background: #332701;
+    border-color: #997404;
+    color: #ffda6a;
   }
   footer {
     color: #555;

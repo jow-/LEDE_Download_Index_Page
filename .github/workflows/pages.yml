@@ -21,8 +21,6 @@ jobs:
 
       - name: Generate pages
         run: ./test.sh
-        env:
-          BASE_URL: /downloads-openwrt-org
 
       - name: Merge data and generated trees for static hosting
         run: |

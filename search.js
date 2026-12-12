@@ -1,10 +1,8 @@
 (function () {
-  var loc = location.pathname.replace(/\/$/, "");
-  if (!/(\/releases\/[^\/]+|\/snapshots)\/targets$/.test(loc)) return;
-  var m = loc.match(/^\/(releases\/[^\/]+|snapshots)\//);
-  if (!m) return;
-  var overviewUrl = "/" + m[1] + "/.overview.json";
-  var basePath = "/" + m[1] + "/targets/";
+  // Only embedded in <release>/targets/index.html; URLs are relative so the
+  // page works unchanged on mirrors and archives under any path prefix.
+  var overviewUrl = "../.overview.json";
+  var basePath = "";
 
   var box = document.getElementById("device-search");
   var input = document.getElementById("ds-input");
