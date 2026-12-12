@@ -13,8 +13,12 @@
 #   ...
 #   upload with e.g.: aws s3 sync /path/to/output/ s3://bucket/
 #
-# Links point at index.html explicitly (S3 has no directory index). Releases
-# of unsupported series get the "no longer supported" banner.
+# Links point at index.html explicitly (S3 has no directory index), and
+# symlinked directories link to their target (e.g. 19.07.0/packages/ ->
+# ../packages-19.07/), as S3 has no symlinks: upload the data without
+# following symlinks (aws s3 sync --no-follow-symlinks) so shared folders
+# like packages-19.07 are stored only once. Releases of unsupported series
+# get the "no longer supported" banner.
 
 set -eu
 
@@ -71,7 +75,8 @@ for rel in $RELEASES; do
     esac
 
     echo "generate $rel $*"
-    if python3 "$GENERATE" --output-root "$OUTPUT_DIR/releases/$rel" --link-index "$@" "$src"; then
+    if python3 "$GENERATE" --output-root "$OUTPUT_DIR/releases/$rel" --link-index \
+            --link-symlinks "$@" "$src"; then
         generated="$generated $rel"
     else
         echo "FAILED $rel" >&2
@@ -80,9 +85,8 @@ for rel in $RELEASES; do
 done
 
 # Overview pages: the root page and releases/, listing only what was
-# generated above. Built from symlinks, which generate-index.py lists (with
-# the real dates) but does not descend into, so only these two pages are
-# written.
+# generated above. Built from symlinks so the listings show the real dates;
+# --no-recurse keeps generate-index.py from descending into them.
 if [ -n "$generated" ]; then
     LISTING=$(mktemp -d)
     trap 'rm -rf "$LISTING"' EXIT
@@ -93,10 +97,10 @@ if [ -n "$generated" ]; then
     ln -s "$(cd "$RELEASES_DIR" && pwd)" "$LISTING/root/releases"
 
     echo "generate releases/ overview"
-    python3 "$GENERATE" --output-root "$OUTPUT_DIR/releases" --link-index \
+    python3 "$GENERATE" --output-root "$OUTPUT_DIR/releases" --link-index --no-recurse \
         --virt-path /releases/ "$LISTING/releases"
     echo "generate root overview"
-    python3 "$GENERATE" --output-root "$OUTPUT_DIR" --link-index \
+    python3 "$GENERATE" --output-root "$OUTPUT_DIR" --link-index --no-recurse \
         --virt-path / "$LISTING/root"
 fi
 

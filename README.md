@@ -57,7 +57,11 @@ For hosting without directory index support (e.g. plain S3), add
 list of releases, adding `--unsupported` for end-of-life series, and also
 writes a root page and a `releases/` overview listing only the generated
 releases. Its output mirrors the bucket root (`aws s3 sync <output dir>/
-s3://bucket/`). `--virt-path PATH` sets the URL path shown in titles and
+s3://bucket/`). As S3 has no symlinks, it also passes `--link-symlinks`, so a
+symlinked directory such as `19.07.0/packages -> ../packages-19.07` is linked
+to its target instead of being generated (and uploaded) once per release;
+upload the data with `aws s3 sync --no-follow-symlinks`, or the shared folders
+get copied into every release. `--virt-path PATH` sets the URL path shown in titles and
 breadcrumbs when it can't be derived from the directory names.
 
 Without `--output-root` the pages are written directly next to the files, and

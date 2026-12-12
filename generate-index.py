@@ -42,6 +42,12 @@ TREE_TOP = ""
 # anchor-based detection (e.g. "/" for the root page of an archive).
 VIRT_TOP = ""
 
+# Directory mode: set via --no-recurse, only generate the given directory
+NO_RECURSE = False
+
+# Set via --link-symlinks, see link_name()
+LINK_SYMLINKS = False
+
 # When set via --link-index, links to directories point at their index.html
 # explicitly (e.g. "targets/index.html" instead of "targets/"), for hosting
 # without directory index support such as plain S3.
@@ -201,6 +207,19 @@ def header(virt_path, warning=""):
     return "\n".join(lines)
 
 
+def link_name(entry):
+    """Relative link target for a listing entry.
+
+    With --link-symlinks, a symlinked directory links to its target (e.g.
+    releases/19.07.0/packages -> ../packages-19.07), for storage without
+    symlinks such as S3, where the target is uploaded only once.
+    """
+    if LINK_SYMLINKS and os.path.islink(entry) and os.path.isdir(entry):
+        parent = os.path.realpath(os.path.dirname(entry))
+        return os.path.relpath(os.path.realpath(entry), parent)
+    return os.path.basename(entry)
+
+
 def row(name, is_dir, checksum, size, date):
     """Render one <tr>. name is the displayed label, href is always the full basename."""
     return row_with_href(name, name, is_dir, checksum, size, date)
@@ -261,7 +280,7 @@ def generate_target_page(directory, virt_path, entries, checksums, checktype, fo
         size, date = file_info(e)
         display = base[len(prefix):] if prefix and base.startswith(prefix) else base
         chk = checksums.get(base, "-")
-        lines.append(row_with_href(display, base, os.path.isdir(e), chk, size, date))
+        lines.append(row_with_href(display, link_name(e), os.path.isdir(e), chk, size, date))
     lines.append("</table>")
 
     lines.append(
@@ -280,7 +299,7 @@ def generate_target_page(directory, virt_path, entries, checksums, checktype, fo
         base = os.path.basename(e)
         size, date = file_info(e)
         chk = checksums.get(base, "-")
-        lines.append(row_with_href(base, base, os.path.isdir(e), chk, size, date))
+        lines.append(row_with_href(base, link_name(e), os.path.isdir(e), chk, size, date))
     lines.append("</table>")
 
     if footer:
@@ -314,7 +333,7 @@ def generate_directory_page(directory, virt_path, entries, footer="", warning=""
         is_dir = os.path.isdir(e)
         if is_dir:
             lines.append(
-                f'  <tr><td class="n"><a href="{html.escape(base)}/{DIR_INDEX}">'
+                f'  <tr><td class="n"><a href="{html.escape(link_name(e))}/{DIR_INDEX}">'
                 f"{html.escape(base)}/</a></td>"
                 f'<td class="s">-</td><td class="d">{date}</td></tr>'
             )
@@ -355,7 +374,7 @@ def list_entries(directory, virt_path):
 def virt_path_for(directory):
     """Derive the virtual URL path from a physical directory path."""
     if TREE_TOP and VIRT_TOP:
-        rel = os.path.relpath(os.path.realpath(directory), TREE_TOP)
+        rel = os.path.relpath(os.path.abspath(directory), TREE_TOP)
         virt = VIRT_TOP.strip("/") + ("" if rel == "." else "/" + rel)
         return "/" + virt.strip("/") + "/" if virt.strip("/") else "/"
     parts = directory.rstrip("/").split("/")
@@ -365,7 +384,7 @@ def virt_path_for(directory):
     if TREE_TOP:
         # No anchor dir in the path: name pages relative to the given
         # directory instead of leaking the full filesystem path
-        rel = os.path.relpath(os.path.realpath(directory), TREE_TOP)
+        rel = os.path.relpath(os.path.abspath(directory), TREE_TOP)
         virt = os.path.basename(TREE_TOP) + ("" if rel == "." else "/" + rel)
         return "/" + virt + "/"
     return "/" + "/".join(parts) + "/"
@@ -381,7 +400,7 @@ def output_dir_for(source_dir):
     if not OUTPUT_ROOT:
         return source_dir
     if TREE_TOP:
-        rel = os.path.relpath(os.path.realpath(source_dir), TREE_TOP)
+        rel = os.path.relpath(os.path.abspath(source_dir), TREE_TOP)
         return os.path.normpath(os.path.join(OUTPUT_ROOT, rel))
     virt = virt_path_for(source_dir)
     return os.path.join(OUTPUT_ROOT, virt.strip("/"))
@@ -532,10 +551,13 @@ def generate_tree(top):
     """One-off mode: generate pages for every directory below top.
 
     With OUTPUT_ROOT the output mirrors top and only covers top itself: no
-    parent pages, and JSON only for release roots inside top.
+    parent pages, and JSON only for release roots inside top.  Symlinked
+    directories are not descended into (see --link-symlinks).
     """
     release_roots = set()
     for directory, dirs, _ in os.walk(top):
+        if NO_RECURSE:
+            dirs[:] = []
         dirs[:] = sorted(
             d for d in dirs
             if not d.startswith(".")
@@ -559,7 +581,7 @@ def generate_tree(top):
 
 
 def main():
-    global OUTPUT_ROOT, TREE_TOP, VIRT_TOP, WARNING, DIR_INDEX
+    global OUTPUT_ROOT, TREE_TOP, VIRT_TOP, NO_RECURSE, LINK_SYMLINKS, WARNING, DIR_INDEX
 
     parser = argparse.ArgumentParser(
         description="Generate static index.html pages for OpenWrt downloads.")
@@ -578,6 +600,13 @@ def main():
              "and breadcrumbs (e.g. / or /releases/), instead of detecting it "
              "from anchor directory names")
     parser.add_argument(
+        "--no-recurse", action="store_true",
+        help="directory mode: only generate the given directory itself")
+    parser.add_argument(
+        "--link-symlinks", action="store_true",
+        help="link symlinked directories to their target instead of through "
+             "the symlink, for storage without symlinks (e.g. S3)")
+    parser.add_argument(
         "--link-index", action="store_true",
         help="link directories as dir/index.html instead of dir/, for "
              "hosting without directory index support (e.g. S3)")
@@ -593,6 +622,8 @@ def main():
     if args.output_root:
         OUTPUT_ROOT = os.path.realpath(args.output_root)
     VIRT_TOP = args.virt_path
+    NO_RECURSE = args.no_recurse
+    LINK_SYMLINKS = args.link_symlinks
     if args.link_index:
         DIR_INDEX = "index.html"
     WARNING = args.warning or (DEFAULT_WARNING if args.unsupported else "")
