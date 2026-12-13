@@ -141,8 +141,12 @@
       var p = profiles[i];
       for (var j = 0; j < p.titles.length; j++) {
         var t = p.titles[j];
-        var name =
-          t.vendor + " " + t.model + (t.variant ? " " + t.variant : "");
+        // Older profiles.json (e.g. 19.07) may have a single "title" string
+        // instead of vendor/model/variant
+        var name = t.title
+          ? t.title
+          : [t.vendor, t.model, t.variant].filter(Boolean).join(" ");
+        if (!name) name = p.id;
         if (
           name.toLowerCase().indexOf(lq) < 0 &&
           p.id.toLowerCase().indexOf(lq) < 0
