@@ -69,6 +69,8 @@ with rclone if a remote is given:
 ```shell
 sudo -u mirror ./generate-releases.sh /home/mirror/downloads/releases \
   /tmp/archive hetzner: --dry-run   # drop --dry-run to upload
+# upload already generated pages again, without regenerating:
+sudo -u mirror ./upload-archive.sh /tmp/archive hetzner: --dry-run
 ```
 
 The output mirrors the storage (`/tmp/archive/openwrt-19-07/19.07.10/...`).

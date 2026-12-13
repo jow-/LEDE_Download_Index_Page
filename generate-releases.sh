@@ -15,7 +15,8 @@
 #   <output dir>/openwrt-19-07/19.07.10/index.html
 #   <output dir>/openwrt-19-07/19.07.10/targets/ath79/generic/index.html
 #   ...
-# With an rclone remote, each <output dir>/<bucket>/ is copied to
+# With an rclone remote, the pages are uploaded with upload-archive.sh (which
+# can also be run on its own later): each <output dir>/<bucket>/ to
 # <remote><bucket>/ and the general overview to <remote>openwrt-overview/,
 # which the "(root)" breadcrumb and the per-series overviews link to. Only
 # the generated pages (index.html, .overview.json, .targets.json) are
@@ -53,7 +54,6 @@ UNSUPPORTED_SERIES="17.01 18.06 19.07 21.02 22.03 23.05"
 RELEASES=$(sed 's/#.*//' "$SCRIPT_DIR/archive-releases.txt")
 
 failed=""
-buckets=""
 for rel in $RELEASES; do
     src="$RELEASES_DIR/$rel"
     if [ ! -d "$src" ]; then
@@ -75,13 +75,8 @@ for rel in $RELEASES; do
     esac
 
     echo "generate $bucket/$rel $*"
-    if python3 "$SCRIPT_DIR/generate-index.py" --output-root "$OUTPUT_DIR/$bucket/$rel" \
+    if ! python3 "$SCRIPT_DIR/generate-index.py" --output-root "$OUTPUT_DIR/$bucket/$rel" \
             --link-index --link-symlinks --root-url "$OVERVIEW_URL" "$@" "$src"; then
-        case " $buckets " in
-            *" $bucket "*) ;;
-            *) buckets="$buckets $bucket" ;;
-        esac
-    else
         echo "FAILED $rel" >&2
         failed="$failed $rel"
     fi
@@ -104,20 +99,8 @@ if [ -n "$REMOTE" ]; then
     # shellcheck disable=SC2086
     set -- $RCLONE_ARGS
     unset IFS
-
-    for bucket in $buckets; do
-        echo "upload $bucket"
-        # Only ever upload the generated indexes, never data files: the
-        # --include rules exclude everything else, even if the output dir
-        # contains other files. (index.main.html is for the primary server.)
-        # --no-traverse: only a few files go into huge buckets, so don't list
-        # the destination.
-        rclone copy -P --no-traverse \
-            --include index.html --include .overview.json --include .targets.json \
-            "$@" "$OUTPUT_DIR/$bucket/" "$REMOTE$bucket/"
-    done
-    echo "upload $OVERVIEW_BUCKET"
-    rclone copyto -P "$@" "$OUTPUT_DIR/index.html" "$REMOTE$OVERVIEW_BUCKET/index.html"
+    BUCKET_PREFIX=$BUCKET_PREFIX OVERVIEW_BUCKET=$OVERVIEW_BUCKET \
+        "$SCRIPT_DIR/upload-archive.sh" "$OUTPUT_DIR" "$REMOTE" "$@"
 fi
 
 echo "Done, pages are in $OUTPUT_DIR/"
