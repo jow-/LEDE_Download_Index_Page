@@ -16,6 +16,7 @@
 # The output mirrors the object storage layout:
 #   <output dir>/index.html                        general overview (bucket openwrt-overview)
 #   <output dir>/style.css, search.js, openwrt_logo.svg  assets (bucket openwrt-overview)
+#   <output dir>/openwrt-19-07/style.css, ...      assets of that bucket
 #   <output dir>/openwrt-19-07/index.html          per-series overview (bucket root)
 #   <output dir>/openwrt-19-07/19.07.10/index.html
 #   <output dir>/openwrt-19-07/19.07.10/targets/ath79/generic/index.html
@@ -27,6 +28,9 @@
 # the generated pages (index.html, .overview.json, .targets.json) are
 # uploaded, the data must already be there. Arguments after the remote are
 # passed to rclone, e.g. --dry-run.
+#
+# Pages are titled /releases/<release>/ (as on downloads.openwrt.org), so the
+# releases dir may be named anything, e.g. /home/mirror/archives/lede-17.01.
 #
 # Links point at index.html explicitly (no directory index in object storage)
 # and symlinked directories link to their target (e.g. 19.07.0/packages/ ->
@@ -59,9 +63,10 @@ BUCKET_PREFIX=${BUCKET_PREFIX:-openwrt-}
 BASE_URL=${BASE_URL:-https://nbg1.your-objectstorage.com}
 OVERVIEW_BUCKET=${OVERVIEW_BUCKET:-openwrt-overview}
 OVERVIEW_URL="$BASE_URL/$OVERVIEW_BUCKET/index.html"
-# style.css, search.js and the logo are stored once in the overview bucket
-# and referenced from every page instead of being embedded
-ASSET_URL="$BASE_URL/$OVERVIEW_BUCKET"
+# style.css, search.js and the logo are stored once per bucket (and in the
+# overview bucket for the general overview) and referenced from the pages
+# instead of being embedded, so each bucket is self-contained
+OVERVIEW_ASSET_URL="$BASE_URL/$OVERVIEW_BUCKET"
 
 # Series that no longer receive security updates
 UNSUPPORTED_SERIES="17.01 18.06 19.07 21.02 22.03 23.05"
@@ -98,7 +103,7 @@ for rel in $RELEASES; do
     echo "generate $bucket/$rel $*"
     if ! python3 "$SCRIPT_DIR/generate-index.py" --output-root "$OUTPUT_DIR/$bucket/$rel" \
             --link-index --link-symlinks --root-url "$OVERVIEW_URL" \
-            --asset-url "$ASSET_URL" "$@" "$src"; then
+            --asset-url "$BASE_URL/$bucket" --virt-path "/releases/$rel/" "$@" "$src"; then
         echo "FAILED $rel" >&2
         failed="$failed $rel"
     fi
@@ -107,9 +112,11 @@ done
 # General overview and the per-series overviews for the bucket roots
 python3 "$SCRIPT_DIR/generate-archive-overview.py" --base-url "$BASE_URL" \
     --bucket-prefix "$BUCKET_PREFIX" --overview-url "$OVERVIEW_URL" \
-    --asset-url "$ASSET_URL" "$OUTPUT_DIR"
-cp "$SCRIPT_DIR/style.css" "$SCRIPT_DIR/search.js" "$SCRIPT_DIR/openwrt_logo.svg" \
-    "$OUTPUT_DIR/"
+    --asset-url "$OVERVIEW_ASSET_URL" --bucket-assets "$OUTPUT_DIR"
+# assets for the overview bucket and for every bucket folder
+for dir in "$OUTPUT_DIR" "$OUTPUT_DIR/$BUCKET_PREFIX"*/; do
+    cp "$SCRIPT_DIR/style.css" "$SCRIPT_DIR/search.js" "$SCRIPT_DIR/openwrt_logo.svg" "$dir"
+done
 
 if [ -n "$failed" ]; then
     echo "Failed:$failed" >&2

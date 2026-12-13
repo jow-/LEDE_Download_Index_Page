@@ -78,14 +78,11 @@ def group(names):
     }
 
 
-# Set via --asset-url: reference style.css and the logo there instead of
-# embedding them
-ASSET_URL = ""
-
-
-def page(title, body):
-    if ASSET_URL:
-        url = html.escape(ASSET_URL.rstrip("/"))
+def page(title, body, asset_url=""):
+    """asset_url: reference style.css and the logo there instead of
+    embedding them."""
+    if asset_url:
+        url = html.escape(asset_url.rstrip("/"))
         style_html = f'<link rel="stylesheet" href="{url}/style.css">\n'
         logo = f"{url}/openwrt_logo.svg"
     else:
@@ -126,7 +123,7 @@ def bucket_name(bucket_prefix, series):
     return bucket_prefix + series.replace(".", "-")
 
 
-def generate(groups, base_url, bucket_prefix):
+def generate(groups, base_url, bucket_prefix, asset_url=""):
     """General overview: all series, absolute links into the buckets."""
     body = [CURRENT_HTML]
     for series, (releases, extras) in groups.items():
@@ -135,10 +132,10 @@ def generate(groups, base_url, bucket_prefix):
         body.extend(table(
             (f"{base_url}/{bucket}/{name}/index.html", name)
             for name in releases + extras))
-    return page("OpenWrt release archive", body)
+    return page("OpenWrt release archive", body, asset_url)
 
 
-def generate_series(series, releases, extras, overview_url):
+def generate_series(series, releases, extras, overview_url, asset_url=""):
     """Per-series overview for the bucket root, relative links."""
     body = []
     if overview_url:
@@ -147,7 +144,7 @@ def generate_series(series, releases, extras, overview_url):
     else:
         body.append(CURRENT_HTML)
     body.extend(table((f"{name}/index.html", name) for name in releases + extras))
-    return page(series_title(series) + " archive", body)
+    return page(series_title(series) + " archive", body, asset_url)
 
 
 def write(out_dir, content):
@@ -178,18 +175,24 @@ def main():
         help="reference style.css and openwrt_logo.svg below this URL "
              "instead of embedding them")
     parser.add_argument(
+        "--bucket-assets", action="store_true",
+        help="per-series pages reference the assets in their own bucket "
+             "(<base-url>/<bucket>/style.css), so each bucket is self-contained; "
+             "--asset-url then only applies to the general overview")
+    parser.add_argument(
         "--list", default=os.path.join(ASSET_DIR, "archive-releases.txt"),
         help="release list (default: archive-releases.txt)")
     args = parser.parse_args()
 
-    global ASSET_URL
-    ASSET_URL = args.asset_url
+    base_url = args.base_url.rstrip("/")
     groups = group(read_list(args.list))
     write(args.output_dir,
-          generate(groups, args.base_url.rstrip("/"), args.bucket_prefix))
+          generate(groups, base_url, args.bucket_prefix, args.asset_url))
     for series, (releases, extras) in groups.items():
-        write(os.path.join(args.output_dir, bucket_name(args.bucket_prefix, series)),
-              generate_series(series, releases, extras, args.overview_url))
+        bucket = bucket_name(args.bucket_prefix, series)
+        asset_url = f"{base_url}/{bucket}" if args.bucket_assets else args.asset_url
+        write(os.path.join(args.output_dir, bucket),
+              generate_series(series, releases, extras, args.overview_url, asset_url))
 
 
 if __name__ == "__main__":

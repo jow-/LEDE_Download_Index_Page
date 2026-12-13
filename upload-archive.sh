@@ -10,11 +10,11 @@
 #
 # Copies each <output dir>/<bucket>/ (openwrt-17-01, openwrt-19-07, ...) to
 # <remote><bucket>/ and <output dir>/index.html (general overview) to
-# <remote>openwrt-overview/index.html, together with style.css, search.js
-# and openwrt_logo.svg, which the pages reference. Only these and
+# <remote>openwrt-overview/index.html. Every bucket (and openwrt-overview)
+# gets its own style.css, search.js and openwrt_logo.svg at its root, which
+# its pages reference, so each bucket is self-contained. Only these and
 # index.html, .overview.json and .targets.json are ever uploaded, never data
-# files. Arguments after the
-# remote are passed to rclone, e.g. --dry-run.
+# files. Arguments after the remote are passed to rclone, e.g. --dry-run.
 
 set -eu
 
@@ -61,13 +61,15 @@ for dir in "$OUTPUT_DIR/$BUCKET_PREFIX"*/; do
     fi
     found=1
     echo "upload $bucket"
-    # Only ever upload the generated indexes, never data files: the --include
-    # rules exclude everything else, even if the output dir contains other
-    # files. (index.main.html is for the primary server.)
+    # Only ever upload the generated indexes and the bucket's assets (at its
+    # root, hence the leading /), never data files: the --include rules
+    # exclude everything else, even if the output dir contains other files.
+    # (index.main.html is for the primary server.)
     # --no-traverse: only a few files go into huge buckets, so don't list the
     # destination.
     rclone copy -P --no-traverse --s3-no-check-bucket \
         --include index.html --include .overview.json --include .targets.json \
+        --include /style.css --include /search.js --include /openwrt_logo.svg \
         "$@" "$dir" "$REMOTE$bucket/"
 done
 
