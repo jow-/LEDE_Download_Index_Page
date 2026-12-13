@@ -53,6 +53,11 @@ LINK_SYMLINKS = False
 # without directory index support such as plain S3.
 DIR_INDEX = ""
 
+# When set via --root-url, the "(root)" breadcrumb links there instead of
+# relatively to the root above the page (e.g. an archive overview page in
+# another bucket).
+ROOT_URL = ""
+
 # When set via --unsupported/--warning, shown as a banner on every page inside the release
 WARNING = ""
 DEFAULT_WARNING = (
@@ -189,7 +194,8 @@ def breadcrumb(virt_path):
         href = up(len(parts) - 1 - i)
         pieces.append(f'<a href="{href}">{html.escape(part)}</a>')
 
-    root = f'<a href="{up(len(parts))}"><em>(root)</em></a>'
+    root_href = html.escape(ROOT_URL) if ROOT_URL else up(len(parts))
+    root = f'<a href="{root_href}"><em>(root)</em></a>'
     return f"{LOGO_IMG} Index of {' / '.join([root] + pieces)} /"
 
 
@@ -318,9 +324,31 @@ SEARCH_HTML = (
 )
 
 
+def has_profiles(targets_dir):
+    """True if any targets/<target>/<subtarget>/profiles.json exists.
+
+    The device search needs .overview.json, which is built from these; older
+    releases (before 19.07.4) have none, so the search is left out there.
+    """
+    try:
+        targets = os.listdir(targets_dir)
+    except OSError:
+        return False
+    for target in targets:
+        try:
+            subtargets = os.listdir(os.path.join(targets_dir, target))
+        except OSError:
+            continue
+        for subtarget in subtargets:
+            if os.path.isfile(os.path.join(targets_dir, target, subtarget, "profiles.json")):
+                return True
+    return False
+
+
 def generate_directory_page(directory, virt_path, entries, footer="", warning=""):
     lines = [header(virt_path, warning)]
-    if virt_path.rstrip("/").endswith("/targets"):
+    search = virt_path.rstrip("/").endswith("/targets") and has_profiles(directory)
+    if search:
         lines.append(SEARCH_HTML)
     lines.append("<table>")
     lines.append(
@@ -346,7 +374,7 @@ def generate_directory_page(directory, virt_path, entries, footer="", warning=""
     lines.append("</table>")
     if footer:
         lines.append(footer)
-    if virt_path.rstrip("/").endswith("/targets"):
+    if search:
         lines.append(SEARCH_SCRIPT)
     lines.append("</body></html>")
     return "\n".join(lines)
@@ -581,7 +609,7 @@ def generate_tree(top):
 
 
 def main():
-    global OUTPUT_ROOT, TREE_TOP, VIRT_TOP, NO_RECURSE, LINK_SYMLINKS, WARNING, DIR_INDEX
+    global OUTPUT_ROOT, TREE_TOP, VIRT_TOP, NO_RECURSE, LINK_SYMLINKS, WARNING, DIR_INDEX, ROOT_URL
 
     parser = argparse.ArgumentParser(
         description="Generate static index.html pages for OpenWrt downloads.")
@@ -607,6 +635,10 @@ def main():
         help="link symlinked directories to their target instead of through "
              "the symlink, for storage without symlinks (e.g. S3)")
     parser.add_argument(
+        "--root-url", metavar="URL", default="",
+        help="link the (root) breadcrumb to URL, e.g. an overview page "
+             "hosted elsewhere")
+    parser.add_argument(
         "--link-index", action="store_true",
         help="link directories as dir/index.html instead of dir/, for "
              "hosting without directory index support (e.g. S3)")
@@ -626,6 +658,7 @@ def main():
     LINK_SYMLINKS = args.link_symlinks
     if args.link_index:
         DIR_INDEX = "index.html"
+    ROOT_URL = args.root_url
     WARNING = args.warning or (DEFAULT_WARNING if args.unsupported else "")
 
     path = os.path.abspath(args.path)

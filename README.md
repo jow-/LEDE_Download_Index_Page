@@ -53,15 +53,42 @@ aws s3 sync /tmp/generated/ s3://bucket/releases/19.07.10/
 
 For hosting without directory index support (e.g. plain S3), add
 `--link-index` so links to directories point at `dir/index.html` instead of
-`dir/`. `generate-releases.sh <releases dir> <output dir>` does this for a
-list of releases, adding `--unsupported` for end-of-life series, and also
-writes a root page and a `releases/` overview listing only the generated
-releases. Its output mirrors the bucket root (`aws s3 sync <output dir>/
-s3://bucket/`). As S3 has no symlinks, it also passes `--link-symlinks`, so a
-symlinked directory such as `19.07.0/packages -> ../packages-19.07` is linked
-to its target instead of being generated (and uploaded) once per release;
-upload the data with `aws s3 sync --no-follow-symlinks`, or the shared folders
-get copied into every release. `--virt-path PATH` sets the URL path shown in titles and
+`dir/`. As S3 has no symlinks, `--link-symlinks` links a symlinked directory
+such as `19.07.0/packages -> ../packages-19.07` to its target instead of
+through the symlink, so shared folders are stored only once (upload the data
+without following symlinks, e.g. plain `rclone copy` without `-L`).
+
+### Release archive in object storage
+
+The archived releases are listed in `archive-releases.txt`, stored in one
+bucket per series (`openwrt-19-07`, ...). `generate-releases.sh` generates the
+pages for all of them (with `--link-index`, `--link-symlinks`, and
+`--unsupported` for end-of-life series) plus the overviews, and uploads them
+with rclone if a remote is given:
+
+```shell
+sudo -u mirror ./generate-releases.sh /home/mirror/downloads/releases \
+  /tmp/archive hetzner: --dry-run   # drop --dry-run to upload
+```
+
+The output mirrors the storage (`/tmp/archive/openwrt-19-07/19.07.10/...`).
+The general overview goes to the `openwrt-overview` bucket; the "(root)"
+breadcrumb of every archive page (`--root-url`) and the per-series overviews
+link to it.
+Only the generated indexes are ever uploaded, never data files: rclone is
+restricted to `index.html`, `.overview.json` and `.targets.json` with
+`--include` rules, whatever else is in the output folder. The data must already
+be in the buckets.
+
+`generate-archive-overview.py OUTPUT_DIR` (called by `generate-releases.sh`,
+but also usable alone) turns the list into a single
+self-contained overview page, grouped by series, linking into one bucket per
+series (`https://nbg1.your-objectstorage.com/openwrt-19-07/19.07.10/index.html`;
+see `--base-url` and `--bucket-prefix`), plus a per-series overview for each
+bucket root (`OUTPUT_DIR/openwrt-19-07/index.html`, relative links, linking
+back to the general overview with `--overview-url`). It doesn't need the data.
+
+`--virt-path PATH` sets the URL path shown in titles and
 breadcrumbs when it can't be derived from the directory names.
 
 Without `--output-root` the pages are written directly next to the files, and
