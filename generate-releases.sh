@@ -3,7 +3,11 @@
 # bucket per series, e.g. openwrt-19-07) and optionally upload them.
 #
 # Usage:
-#   ./generate-releases.sh <releases dir> <output dir> [<rclone remote> [<rclone flags>...]]
+#   ./generate-releases.sh [--only <series,...>] <releases dir> <output dir>
+#       [<rclone remote> [<rclone flags>...]]
+#
+# --only 17.01,18.06 limits generation and upload to these series (the
+# general overview and its assets are always generated and uploaded).
 #
 # Example:
 #   sudo -u mirror ./generate-releases.sh /home/mirror/downloads/releases \
@@ -32,8 +36,15 @@
 
 set -eu
 
+ONLY=""
+if [ "${1:-}" = "--only" ]; then
+    [ $# -ge 2 ] || { echo "--only needs a list of series, e.g. 17.01,18.06" >&2; exit 1; }
+    ONLY=$(echo "$2" | tr , ' ')
+    shift 2
+fi
+
 if [ $# -lt 2 ]; then
-    echo "Usage: $0 <releases dir> <output dir> [<rclone remote> [<rclone flags>...]]" >&2
+    echo "Usage: $0 [--only <series,...>] <releases dir> <output dir> [<rclone remote> [<rclone flags>...]]" >&2
     exit 1
 fi
 
@@ -71,6 +82,12 @@ for rel in $RELEASES; do
         echo "skip $rel: no series, so no bucket" >&2
         continue
     fi
+    if [ -n "$ONLY" ]; then
+        case " $ONLY " in
+            *" $series "*) ;;
+            *) continue ;;
+        esac
+    fi
     bucket="$BUCKET_PREFIX$(echo "$series" | tr . -)"
 
     set --
@@ -107,7 +124,12 @@ if [ -n "$REMOTE" ]; then
     # shellcheck disable=SC2086
     set -- $RCLONE_ARGS
     unset IFS
-    BUCKET_PREFIX=$BUCKET_PREFIX OVERVIEW_BUCKET=$OVERVIEW_BUCKET \
+    only_buckets=""
+    for series in $ONLY; do
+        only_buckets="$only_buckets $BUCKET_PREFIX$(echo "$series" | tr . -)"
+    done
+    ONLY_BUCKETS=$only_buckets BUCKET_PREFIX=$BUCKET_PREFIX \
+        OVERVIEW_BUCKET=$OVERVIEW_BUCKET \
         "$SCRIPT_DIR/upload-archive.sh" "$OUTPUT_DIR" "$REMOTE" "$@"
 fi
 

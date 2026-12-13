@@ -69,6 +69,9 @@ with rclone if a remote is given:
 ```shell
 sudo -u mirror ./generate-releases.sh /home/mirror/downloads/releases \
   /tmp/archive hetzner: --dry-run   # drop --dry-run to upload
+# only some series (the general overview is always included):
+sudo -u mirror ./generate-releases.sh --only 17.01,18.06 \
+  /home/mirror/downloads/releases /tmp/archive hetzner: --dry-run
 # upload already generated pages again, without regenerating:
 sudo -u mirror ./upload-archive.sh /tmp/archive hetzner: --dry-run
 ```

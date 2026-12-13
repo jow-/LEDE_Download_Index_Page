@@ -28,6 +28,9 @@ REMOTE=$2
 shift 2
 BUCKET_PREFIX=${BUCKET_PREFIX:-openwrt-}
 OVERVIEW_BUCKET=${OVERVIEW_BUCKET:-openwrt-overview}
+# If set (space separated, e.g. "openwrt-17-01 openwrt-18-06"), only these
+# release buckets are uploaded; set by generate-releases.sh --only
+ONLY_BUCKETS=${ONLY_BUCKETS:-}
 
 if [ ! -f "$OUTPUT_DIR/index.html" ]; then
     echo "$OUTPUT_DIR/index.html not found, run generate-releases.sh first" >&2
@@ -50,6 +53,12 @@ for dir in "$OUTPUT_DIR/$BUCKET_PREFIX"*/; do
     [ -d "$dir" ] || continue
     bucket=$(basename "$dir")
     [ "$bucket" = "$OVERVIEW_BUCKET" ] && continue
+    if [ -n "$ONLY_BUCKETS" ]; then
+        case " $ONLY_BUCKETS " in
+            *" $bucket "*) ;;
+            *) continue ;;
+        esac
+    fi
     found=1
     echo "upload $bucket"
     # Only ever upload the generated indexes, never data files: the --include
