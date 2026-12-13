@@ -78,15 +78,25 @@ def group(names):
     }
 
 
+# Set via --asset-url: reference style.css and the logo there instead of
+# embedding them
+ASSET_URL = ""
+
+
 def page(title, body):
-    style = read_asset("style.css")
-    logo = "data:image/svg+xml;base64," + base64.b64encode(
-        read_asset("openwrt_logo.svg", "rb")).decode("ascii")
+    if ASSET_URL:
+        url = html.escape(ASSET_URL.rstrip("/"))
+        style_html = f'<link rel="stylesheet" href="{url}/style.css">\n'
+        logo = f"{url}/openwrt_logo.svg"
+    else:
+        style_html = f"<style>\n{read_asset('style.css')}</style>\n"
+        logo = "data:image/svg+xml;base64," + base64.b64encode(
+            read_asset("openwrt_logo.svg", "rb")).decode("ascii")
     return "\n".join([
         "<!DOCTYPE html>\n<html lang=\"en\"><head>\n"
         '<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        f"<style>\n{style}</style>\n"
+        f"{style_html}"
         f"<title>{html.escape(title)}</title></head>\n<body>\n"
         f'<h1><img src="{logo}" width="40" height="48" alt="OpenWrt"> '
         f"{html.escape(title)}</h1>\n<hr>",
@@ -164,10 +174,16 @@ def main():
         "--overview-url", default="",
         help="URL of the general overview, linked from the per-series pages")
     parser.add_argument(
+        "--asset-url", default="",
+        help="reference style.css and openwrt_logo.svg below this URL "
+             "instead of embedding them")
+    parser.add_argument(
         "--list", default=os.path.join(ASSET_DIR, "archive-releases.txt"),
         help="release list (default: archive-releases.txt)")
     args = parser.parse_args()
 
+    global ASSET_URL
+    ASSET_URL = args.asset_url
     groups = group(read_list(args.list))
     write(args.output_dir,
           generate(groups, args.base_url.rstrip("/"), args.bucket_prefix))

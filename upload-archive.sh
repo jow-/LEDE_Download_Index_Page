@@ -10,8 +10,10 @@
 #
 # Copies each <output dir>/<bucket>/ (openwrt-17-01, openwrt-19-07, ...) to
 # <remote><bucket>/ and <output dir>/index.html (general overview) to
-# <remote>openwrt-overview/index.html. Only index.html, .overview.json and
-# .targets.json are ever uploaded, never data files. Arguments after the
+# <remote>openwrt-overview/index.html, together with style.css, search.js
+# and openwrt_logo.svg, which the pages reference. Only these and
+# index.html, .overview.json and .targets.json are ever uploaded, never data
+# files. Arguments after the
 # remote are passed to rclone, e.g. --dry-run.
 
 set -eu
@@ -32,6 +34,17 @@ if [ ! -f "$OUTPUT_DIR/index.html" ]; then
     exit 1
 fi
 
+# --s3-no-check-bucket: the buckets exist; don't try to create them, which
+# fails with LocationConstraintConflict if the remote's region differs.
+
+# Overview bucket first, so the assets the pages reference are in place.
+# The leading / anchors the rules to the top of the output dir.
+echo "upload $OVERVIEW_BUCKET"
+rclone copy -P --s3-no-check-bucket --max-depth 1 \
+    --include /index.html --include /style.css --include /search.js \
+    --include /openwrt_logo.svg \
+    "$@" "$OUTPUT_DIR/" "$REMOTE$OVERVIEW_BUCKET/"
+
 found=""
 for dir in "$OUTPUT_DIR/$BUCKET_PREFIX"*/; do
     [ -d "$dir" ] || continue
@@ -44,7 +57,7 @@ for dir in "$OUTPUT_DIR/$BUCKET_PREFIX"*/; do
     # files. (index.main.html is for the primary server.)
     # --no-traverse: only a few files go into huge buckets, so don't list the
     # destination.
-    rclone copy -P --no-traverse \
+    rclone copy -P --no-traverse --s3-no-check-bucket \
         --include index.html --include .overview.json --include .targets.json \
         "$@" "$dir" "$REMOTE$bucket/"
 done
@@ -53,6 +66,3 @@ if [ -z "$found" ]; then
     echo "no $BUCKET_PREFIX* bucket folders in $OUTPUT_DIR" >&2
     exit 1
 fi
-
-echo "upload $OVERVIEW_BUCKET"
-rclone copyto -P "$@" "$OUTPUT_DIR/index.html" "$REMOTE$OVERVIEW_BUCKET/index.html"

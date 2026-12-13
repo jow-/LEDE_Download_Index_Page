@@ -76,7 +76,9 @@ sudo -u mirror ./upload-archive.sh /tmp/archive hetzner: --dry-run
 The output mirrors the storage (`/tmp/archive/openwrt-19-07/19.07.10/...`).
 The general overview goes to the `openwrt-overview` bucket; the "(root)"
 breadcrumb of every archive page (`--root-url`) and the per-series overviews
-link to it.
+link to it. `style.css`, `search.js` and `openwrt_logo.svg` are stored once in
+that bucket too and referenced by every archive page (`--asset-url`) instead
+of being embedded, which shrinks a directory page from ~14 KB to ~1 KB.
 Only the generated indexes are ever uploaded, never data files: rclone is
 restricted to `index.html`, `.overview.json` and `.targets.json` with
 `--include` rules, whatever else is in the output folder. The data must already

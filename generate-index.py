@@ -80,6 +80,17 @@ LOGO_URI = "data:image/svg+xml;base64," + base64.b64encode(
     read_asset("openwrt_logo.svg", "rb")).decode("ascii")
 LOGO_IMG = f'<img src="{LOGO_URI}" width="40" height="48" alt="OpenWrt">'
 
+
+def use_asset_url(url):
+    """Reference style.css, search.js and the logo at url instead of
+    embedding them (--asset-url), so pages get smaller and browsers cache
+    the assets across pages."""
+    global STYLE_HTML, SEARCH_SCRIPT, LOGO_IMG
+    url = html.escape(url.rstrip("/"))
+    STYLE_HTML = f'<link rel="stylesheet" href="{url}/style.css">'
+    SEARCH_SCRIPT = f'<script src="{url}/search.js"></script>'
+    LOGO_IMG = f'<img src="{url}/openwrt_logo.svg" width="40" height="48" alt="OpenWrt">'
+
 FOOTER_MAIN_HTML = '<footer>Open Source Downloads supported by <a href="https://www.fastly.com/">Fastly CDN</a>.</footer>'
 
 COPY_SCRIPT = """<script>
@@ -635,6 +646,10 @@ def main():
         help="link symlinked directories to their target instead of through "
              "the symlink, for storage without symlinks (e.g. S3)")
     parser.add_argument(
+        "--asset-url", metavar="URL", default="",
+        help="reference style.css, search.js and openwrt_logo.svg below URL "
+             "instead of embedding them into every page")
+    parser.add_argument(
         "--root-url", metavar="URL", default="",
         help="link the (root) breadcrumb to URL, e.g. an overview page "
              "hosted elsewhere")
@@ -659,6 +674,8 @@ def main():
     if args.link_index:
         DIR_INDEX = "index.html"
     ROOT_URL = args.root_url
+    if args.asset_url:
+        use_asset_url(args.asset_url)
     WARNING = args.warning or (DEFAULT_WARNING if args.unsupported else "")
 
     path = os.path.abspath(args.path)

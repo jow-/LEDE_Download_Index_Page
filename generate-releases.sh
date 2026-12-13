@@ -11,6 +11,7 @@
 #
 # The output mirrors the object storage layout:
 #   <output dir>/index.html                        general overview (bucket openwrt-overview)
+#   <output dir>/style.css, search.js, openwrt_logo.svg  assets (bucket openwrt-overview)
 #   <output dir>/openwrt-19-07/index.html          per-series overview (bucket root)
 #   <output dir>/openwrt-19-07/19.07.10/index.html
 #   <output dir>/openwrt-19-07/19.07.10/targets/ath79/generic/index.html
@@ -47,6 +48,9 @@ BUCKET_PREFIX=${BUCKET_PREFIX:-openwrt-}
 BASE_URL=${BASE_URL:-https://nbg1.your-objectstorage.com}
 OVERVIEW_BUCKET=${OVERVIEW_BUCKET:-openwrt-overview}
 OVERVIEW_URL="$BASE_URL/$OVERVIEW_BUCKET/index.html"
+# style.css, search.js and the logo are stored once in the overview bucket
+# and referenced from every page instead of being embedded
+ASSET_URL="$BASE_URL/$OVERVIEW_BUCKET"
 
 # Series that no longer receive security updates
 UNSUPPORTED_SERIES="17.01 18.06 19.07 21.02 22.03 23.05"
@@ -76,7 +80,8 @@ for rel in $RELEASES; do
 
     echo "generate $bucket/$rel $*"
     if ! python3 "$SCRIPT_DIR/generate-index.py" --output-root "$OUTPUT_DIR/$bucket/$rel" \
-            --link-index --link-symlinks --root-url "$OVERVIEW_URL" "$@" "$src"; then
+            --link-index --link-symlinks --root-url "$OVERVIEW_URL" \
+            --asset-url "$ASSET_URL" "$@" "$src"; then
         echo "FAILED $rel" >&2
         failed="$failed $rel"
     fi
@@ -84,7 +89,10 @@ done
 
 # General overview and the per-series overviews for the bucket roots
 python3 "$SCRIPT_DIR/generate-archive-overview.py" --base-url "$BASE_URL" \
-    --bucket-prefix "$BUCKET_PREFIX" --overview-url "$OVERVIEW_URL" "$OUTPUT_DIR"
+    --bucket-prefix "$BUCKET_PREFIX" --overview-url "$OVERVIEW_URL" \
+    --asset-url "$ASSET_URL" "$OUTPUT_DIR"
+cp "$SCRIPT_DIR/style.css" "$SCRIPT_DIR/search.js" "$SCRIPT_DIR/openwrt_logo.svg" \
+    "$OUTPUT_DIR/"
 
 if [ -n "$failed" ]; then
     echo "Failed:$failed" >&2
