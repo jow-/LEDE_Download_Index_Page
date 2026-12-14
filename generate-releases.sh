@@ -29,8 +29,11 @@
 # uploaded, the data must already be there. Arguments after the remote are
 # passed to rclone, e.g. --dry-run.
 #
-# Pages are titled /releases/<release>/ (as on downloads.openwrt.org), so the
-# releases dir may be named anything, e.g. /home/mirror/archives/lede-17.01.
+# The releases are looked up as <releases dir>/<release> or
+# <releases dir>/*-<series>/<release>, so both /home/mirror/downloads/releases
+# and /home/mirror/archives (lede-17.01/17.01.4, openwrt-18.06/18.06.9, ...)
+# work. Pages are titled /releases/<release>/ (as on downloads.openwrt.org)
+# either way.
 #
 # The pages are served via the CDN (Fastly), which appends index.html to
 # directory URLs. Symlinked directories link to their target
@@ -86,12 +89,6 @@ RELEASES=$(sed 's/#.*//' "$SCRIPT_DIR/archive-releases.txt")
 
 failed=""
 for rel in $RELEASES; do
-    src="$RELEASES_DIR/$rel"
-    if [ ! -d "$src" ]; then
-        echo "skip $rel: $src is not a directory" >&2
-        continue
-    fi
-
     # 19.07.10 -> 19.07, faillogs-21.02 -> 21.02, packages-17.01 -> 17.01
     series=$(echo "$rel" | sed -n 's/^[a-z-]*\([0-9][0-9]\.[0-9][0-9]\).*/\1/p')
     if [ -z "$series" ]; then
@@ -103,6 +100,19 @@ for rel in $RELEASES; do
             *" $series "*) ;;
             *) continue ;;
         esac
+    fi
+
+    # <releases dir>/<release>, or <releases dir>/<name>-<series>/<release>
+    # as in /home/mirror/archives/lede-17.01/17.01.4
+    src="$RELEASES_DIR/$rel"
+    if [ ! -d "$src" ]; then
+        for dir in "$RELEASES_DIR"/*-"$series/$rel"; do
+            [ -d "$dir" ] && src=$dir && break
+        done
+    fi
+    if [ ! -d "$src" ]; then
+        echo "skip $rel: not found in $RELEASES_DIR" >&2
+        continue
     fi
     bucket="$BUCKET_PREFIX$(echo "$series" | tr . -)"
 
