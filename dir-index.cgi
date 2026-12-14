@@ -13,7 +13,7 @@ use warnings;
 use Fcntl ':mode';
 use JSON;
 
-my $stylecss = <<EOT;
+my $stylecss = <<'EOT';
   <style type="text/css">
   html, body {
     margin: 0;
@@ -22,26 +22,33 @@ my $stylecss = <<EOT;
   }
   body {
     color: #333;
-    padding-top: 2em;
-    font-family: Helvetica,Arial,sans-serif;
+    padding: 2em 1em;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     width: 90%;
-    min-width: 700px;
     max-width: 1100px;
     margin: auto;
-    font-size: 120%;
-    background-color: #ddd;
+    font-size: 14px;
+    -webkit-text-size-adjust: 100%;
+    background-color: #f5f8fa;
   }
   h1 {
-    font-size: 120%;
-    line-height: 1em;
+    font-size: 17px;
+    line-height: 1.4em;
+    color: #002843;
   }
   h2 {
-    font-size: 100%;
+    font-size: 15px;
     line-height: 1em;
+    color: #002843;
+  }
+  hr {
+    border: none;
+    border-top: solid 3px #002843;
   }
   table {
     width: 100%;
-    box-shadow: 0 0 0.5em #999;
+    table-layout: fixed;
+    box-shadow: 0 0 0.5em rgba(0,40,67,0.15);
     margin: 0;
     border: none !important;
     margin-bottom: 2em;
@@ -49,59 +56,129 @@ my $stylecss = <<EOT;
     border-spacing: 0;
   }
   th {
-    background: #000;
-    background: -webkit-linear-gradient(top, #444, #000);
-    background: -moz-linear-gradient(top, #444, #000);
-    background: -ms-linear-gradient(top, #444, #000);
-    background: -o-linear-gradient(top, #444, #000);
-    background: linear-gradient(top, #444, #000);
+    background: #002843;
     font-size: 14px;
     line-height: 24px;
     border: none;
     text-align: left;
     color: #fff;
   }
-  tr {
-    background: rgba(255, 255, 255, 0.8);
+  tr:nth-child(even) {
+    background: #f8fbfd;
+  }
+  tr:nth-child(odd) {
+    background: #fff;
   }
   tr:hover {
-    background: rgba(255, 255, 255, 0.6);
-  }
-  p, th, td {
-    font-size: 14px;
+    background: #e8f4fa;
   }
   th, td {
     height: 20px;
     vertical-align: middle;
     white-space: nowrap;
     padding: 0.2em 0.5em;
-    border: 1px solid #ccc;
+    border: 1px solid #dde;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   a:link, a:visited {
-    color: #337ab7;
+    color: #00ace2;
     font-weight: bold;
     text-decoration: none;
   }
   a:hover, a:active, a:focus {
-    color: #23527c;
+    color: #002843;
     text-decoration: underline;
+  }
+  .n {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .s {
     text-align: right;
-    width: 15%;
+    width: 100px;
   }
   .d {
     text-align: center;
-    width: 15%;
+    width: 190px;
   }
   .sh {
     font-family: monospace;
+    font-size: 12px;
+    width: 150px;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   footer {
     font-size: 80%;
     text-align: right;
     margin: 1em 0;
+    color: #666;
   }
+  footer a {
+    color: #00ace2;
+    font-weight: normal;
+  }
+  @media (max-width: 800px) {
+    body {
+      width: 100%;
+      padding: 1em 0.5em;
+    }
+    .d {
+      display: none;
+    }
+    .sh {
+      width: 80px;
+      font-size: 11px;
+    }
+    .s {
+      width: 70px;
+    }
+  }
+  @media (max-width: 500px) {
+    .s {
+      display: none;
+    }
+    .sh {
+      width: 60px;
+    }
+  }
+  @media (prefers-color-scheme: dark) {
+    body {
+      background: #1a1a2e;
+      color: #ccc;
+    }
+    h1, h2 {
+      color: #e0e0e0;
+    }
+    hr {
+      border-top-color: #4dc9f6;
+    }
+    table {
+      box-shadow: 0 0 0.5em rgba(0,0,0,0.4);
+    }
+    th {
+      background: #252545;
+      color: #e0e0e0;
+    }
+    tr:nth-child(even) {
+      background: #1e1e38;
+    }
+    tr:nth-child(odd) {
+      background: #1a1a2e;
+    }
+    tr:hover {
+      background: #252545;
+    }
+    th, td {
+      border-color: #333;
+    }
+    a:link, a:visited {
+      color: #4dc9f6;
+    }
+    a:hover, a:active, a:focus {
+      color: #9ee5ff;
+    }
   </style>
 EOT
 
@@ -185,7 +262,7 @@ sub printentry {
     htmlenc($basename),
     htmlenc($imagename),
     $link;
-  printf '<td class="sh">%s</td>', $checksum;
+  printf '<td class="sh" title="%s">%s</td>', $checksum, $checksum;
   printf '<td class="s">%s</td>', $size;
   printf '<td class="d">%s</td>', $date;
   print  "</tr>\n";
