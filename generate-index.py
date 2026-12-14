@@ -110,7 +110,7 @@ METAFILE_RE = re.compile(
     r"lede-imagebuilder|lede-sdk|"
     r"[Oo]pen[Ww]rt-[Ii]mage[Bb]uilder|[Oo]pen[Ww]rt-[Ss][Dd][Kk]|"
     r"[Oo]pen[Ww]rt-[Tt]oolchain|"
-    r"md5sums|sha256sums"
+    r"md5sums|MD5SUMS|sha256sums"
 )
 
 HIDDEN_RE = re.compile(
@@ -123,15 +123,16 @@ HIDDEN_RE = re.compile(
 
 TARGET_RE = re.compile(
     r"/targets/[^/]+/[^/]+/?$|"
-    r"/(backfire|kamikaze)/[^/]+/[^/]+/?$|"
+    r"/(whiterussian|backfire|kamikaze)/[^/]+/[^/]+/?$|"
     r"/(attitude_adjustment|barrier_breaker|chaos_calmer)/[^/]+/[^/]+/[^/]+/?$"
 )
 
 
 def read_checksums(directory):
-    """Read sha256sums (or md5sums fallback), return (type_label, {name: hash})."""
+    """Read sha256sums (or md5sums/MD5SUMS fallback), return (type_label, {name: hash})."""
     sums = {}
-    for name, label in [("sha256sums", "sha256sum"), ("md5sums", "md5sum")]:
+    for name, label in [("sha256sums", "sha256sum"), ("md5sums", "md5sum"),
+                        ("MD5SUMS", "md5sum")]:
         path = os.path.join(directory, name)
         if not os.path.isfile(path):
             continue
@@ -488,7 +489,7 @@ def generate_for_directory(directory):
     atomic_write(out_dir, "index.main.html", gen(FOOTER_MAIN_HTML))
 
 
-ANCHOR_DIRS = {"releases", "snapshots", "backfire", "kamikaze",
+ANCHOR_DIRS = {"releases", "snapshots", "whiterussian", "kamikaze", "backfire",
                "attitude_adjustment", "barrier_breaker", "chaos_calmer"}
 
 

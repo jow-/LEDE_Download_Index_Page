@@ -115,6 +115,24 @@ bucket host: releases are linked as
 overview pages and their assets are reached via the CDN's bucket paths
 (`https://downloads.openwrt.org/openwrt-19-07/index.html`, `--base-url`).
 
+### Legacy releases (whiterussian ... chaos_calmer)
+
+The pre-LEDE releases from archive.openwrt.org go into the bucket
+`openwrt-legacy`, under their old paths (`kamikaze/8.09/...`), served via the
+CDN as `https://downloads.openwrt.org/kamikaze/8.09/...`. Unlike the other
+archive buckets, this one holds the release files too. `legacy-archive.sh`
+downloads every codename from archive.openwrt.org (incremental, re-runs only
+fetch what is missing), generates the pages (`--unsupported`, assets at each
+codename root) and uploads files and pages:
+
+```shell
+sudo -u mirror ./legacy-archive.sh /home/mirror/archives/legacy \
+  /tmp/legacy hetzner:
+# only some codenames, without downloading again, pages only:
+sudo -u mirror CODENAMES=kamikaze ./legacy-archive.sh --no-download \
+  --pages-only /home/mirror/archives/legacy /tmp/legacy hetzner:
+```
+
 `--virt-path PATH` sets the URL path shown in titles and
 breadcrumbs when it can't be derived from the directory names.
 
