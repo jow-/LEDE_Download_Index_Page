@@ -26,13 +26,17 @@ packages-22.03
 23.05.3 23.05.4 23.05.5 23.05.6
 packages-23.05
 
+# Still supported (no "unsupported" banner), copied to object storage too
+24.10.0-rc1 24.10.0-rc2 24.10.0-rc3 24.10.0-rc4 24.10.0-rc5 24.10.0-rc6
+24.10.0-rc7 24.10.0 24.10.1 24.10.2 24.10.3 24.10.4 24.10.5 24.10.6 24.10.7
+24.10.8
+packages-24.10
+
+25.12.0-rc1 25.12.0-rc2 25.12.0-rc3 25.12.0-rc4 25.12.0-rc5 25.12.0 25.12.1
+25.12.2 25.12.3 25.12.4 25.12.5 25.12.6
+packages-25.12
+
 # Not in the buckets (checked for openwrt-19-07), so no index pages for them:
 # faillogs-18.06 faillogs-19.07 faillogs-21.02 faillogs-22.03 faillogs-23.05
-
-# Still supported, not archived yet:
-# 24.10.0-rc1 24.10.0-rc2 24.10.0-rc3 24.10.0-rc4 24.10.0-rc5 24.10.0-rc6
-# 24.10.0-rc7 24.10.0 24.10.1 24.10.2 24.10.3 24.10.4 24.10.5 24.10.6 24.10.7
-# 24.10.8 24.10-SNAPSHOT faillogs-24.10 packages-24.10
-# 25.12.0-rc1 25.12.0-rc2 25.12.0-rc3 25.12.0-rc4 25.12.0-rc5 25.12.0 25.12.1
-# 25.12.2 25.12.3 25.12.4 25.12.5 25.12.6 25.12-SNAPSHOT faillogs-25.12
-# faillogs
+# Moving targets, no series bucket:
+# 24.10-SNAPSHOT faillogs-24.10 25.12-SNAPSHOT faillogs-25.12 faillogs
