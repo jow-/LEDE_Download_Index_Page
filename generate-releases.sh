@@ -32,9 +32,10 @@
 # Pages are titled /releases/<release>/ (as on downloads.openwrt.org), so the
 # releases dir may be named anything, e.g. /home/mirror/archives/lede-17.01.
 #
-# Links point at index.html explicitly (no directory index in object storage)
-# and symlinked directories link to their target (e.g. 19.07.0/packages/ ->
-# ../packages-19.07/), as object storage has no symlinks. Releases of
+# The pages are served via the CDN (Fastly), which appends index.html to
+# directory URLs. Symlinked directories link to their target
+# (e.g. 19.07.0/packages/ -> ../packages-19.07/), as object storage has no
+# symlinks. Releases of
 # unsupported series get the "no longer supported" banner. The releases are
 # listed in archive-releases.txt.
 
@@ -60,13 +61,23 @@ shift $(($# < 3 ? $# : 3))
 RCLONE_ARGS=$(printf '%s\n' "$@")
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 BUCKET_PREFIX=${BUCKET_PREFIX:-openwrt-}
-BASE_URL=${BASE_URL:-https://nbg1.your-objectstorage.com}
+# Nothing links to the bucket host (nbg1.your-objectstorage.com) directly,
+# everything goes through the CDN (Fastly):
+#   https://downloads.openwrt.org/releases/<release>/   release pages
+#   https://downloads.openwrt.org/<bucket>/...          bucket paths (S3 route),
+#                                                       e.g. the overview pages
+SITE_URL=${SITE_URL:-https://downloads.openwrt.org}
+SITE_URL=${SITE_URL%/}
+BASE_URL=${BASE_URL:-$SITE_URL}
 OVERVIEW_BUCKET=${OVERVIEW_BUCKET:-openwrt-overview}
 OVERVIEW_URL="$BASE_URL/$OVERVIEW_BUCKET/index.html"
-# style.css, search.js and the logo are stored once per bucket (and in the
-# overview bucket for the general overview) and referenced from the pages
-# instead of being embedded, so each bucket is self-contained
 OVERVIEW_ASSET_URL="$BASE_URL/$OVERVIEW_BUCKET"
+# The release pages' "(root)" breadcrumb points to the main site, and
+# style.css, search.js and the logo are copied into every release folder and
+# referenced relatively (e.g. /releases/19.07.0/style.css), like any other
+# release file. Directories are linked as "targets/" (no --link-index):
+# Fastly and nginx append index.html, and tools like rclone's http backend
+# only recurse into links ending in "/".
 
 # Series that no longer receive security updates
 UNSUPPORTED_SERIES="17.01 18.06 19.07 21.02 22.03 23.05"
@@ -102,17 +113,24 @@ for rel in $RELEASES; do
 
     echo "generate $bucket/$rel $*"
     if ! python3 "$SCRIPT_DIR/generate-index.py" --output-root "$OUTPUT_DIR/$bucket/$rel" \
-            --link-index --link-symlinks --root-url "$OVERVIEW_URL" \
-            --asset-url "$BASE_URL/$bucket" --virt-path "/releases/$rel/" "$@" "$src"; then
+            --link-symlinks --root-url "$SITE_URL/" \
+            --asset-local --virt-path "/releases/$rel/" "$@" "$src"; then
         echo "FAILED $rel" >&2
         failed="$failed $rel"
     fi
+    cp "$SCRIPT_DIR/style.css" "$SCRIPT_DIR/search.js" "$SCRIPT_DIR/openwrt_logo.svg" \
+        "$OUTPUT_DIR/$bucket/$rel/"
 done
 
-# General overview and the per-series overviews for the bucket roots
+# General overview (bucket openwrt-overview) and the per-series overviews for
+# the bucket roots, reachable through the CDN's bucket paths, e.g.
+# https://downloads.openwrt.org/openwrt-19-07/index.html; they use their own
+# asset copies at the bucket roots and link to the releases'
+# /releases/<release>/ URLs
 python3 "$SCRIPT_DIR/generate-archive-overview.py" --base-url "$BASE_URL" \
     --bucket-prefix "$BUCKET_PREFIX" --overview-url "$OVERVIEW_URL" \
-    --asset-url "$OVERVIEW_ASSET_URL" --bucket-assets "$OUTPUT_DIR"
+    --asset-url "$OVERVIEW_ASSET_URL" --bucket-assets \
+    --release-url "$SITE_URL/releases" "$OUTPUT_DIR"
 # assets for the overview bucket and for every bucket folder
 for dir in "$OUTPUT_DIR" "$OUTPUT_DIR/$BUCKET_PREFIX"*/; do
     cp "$SCRIPT_DIR/style.css" "$SCRIPT_DIR/search.js" "$SCRIPT_DIR/openwrt_logo.svg" "$dir"

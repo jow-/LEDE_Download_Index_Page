@@ -81,6 +81,11 @@ LOGO_URI = "data:image/svg+xml;base64," + base64.b64encode(
 LOGO_IMG = f'<img src="{LOGO_URI}" width="40" height="48" alt="OpenWrt">'
 
 
+# Set via --asset-local: the assets are in the given directory (directory
+# mode) and every page references them relatively, e.g. ../../style.css
+ASSET_LOCAL = False
+
+
 def use_asset_url(url):
     """Reference style.css, search.js and the logo at url instead of
     embedding them (--asset-url), so pages get smaller and browsers cache
@@ -464,6 +469,10 @@ def generate_for_directory(directory):
     checktype, checksums = read_checksums(directory)
     entries = list_entries(directory, virt_path)
 
+    if ASSET_LOCAL and TREE_TOP:
+        # e.g. "../.." from <top>/targets/x86/ to <top>/
+        use_asset_url(os.path.relpath(TREE_TOP, os.path.abspath(directory)))
+
     # The warning concerns a release, so keep it off the anchor listing
     # (e.g. releases/) which lists all releases
     _, anchor_dir = find_release_root(directory)
@@ -620,7 +629,7 @@ def generate_tree(top):
 
 
 def main():
-    global OUTPUT_ROOT, TREE_TOP, VIRT_TOP, NO_RECURSE, LINK_SYMLINKS, WARNING, DIR_INDEX, ROOT_URL
+    global OUTPUT_ROOT, TREE_TOP, VIRT_TOP, NO_RECURSE, LINK_SYMLINKS, WARNING, DIR_INDEX, ROOT_URL, ASSET_LOCAL
 
     parser = argparse.ArgumentParser(
         description="Generate static index.html pages for OpenWrt downloads.")
@@ -650,6 +659,11 @@ def main():
         help="reference style.css, search.js and openwrt_logo.svg below URL "
              "instead of embedding them into every page")
     parser.add_argument(
+        "--asset-local", action="store_true",
+        help="directory mode: reference style.css, search.js and "
+             "openwrt_logo.svg in the given directory with relative links "
+             "instead of embedding them (copy them there yourself)")
+    parser.add_argument(
         "--root-url", metavar="URL", default="",
         help="link the (root) breadcrumb to URL, e.g. an overview page "
              "hosted elsewhere")
@@ -676,6 +690,7 @@ def main():
     ROOT_URL = args.root_url
     if args.asset_url:
         use_asset_url(args.asset_url)
+    ASSET_LOCAL = args.asset_local
     WARNING = args.warning or (DEFAULT_WARNING if args.unsupported else "")
 
     path = os.path.abspath(args.path)

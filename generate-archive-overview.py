@@ -12,7 +12,8 @@ needed) and writes, mirroring the object storage layout:
 
     OUTPUT_DIR/index.html               general overview, grouped by series
                                         (newest first), linking e.g. 19.07.10
-                                        to <base-url>/<prefix>19-07/19.07.10/
+                                        to <base-url>/<prefix>19-07/19.07.10/,
+                                        or <release-url>/19.07.10/ if given
     OUTPUT_DIR/<prefix>19-07/index.html per-series overview for the bucket
                                         root, with relative links
 
@@ -123,27 +124,39 @@ def bucket_name(bucket_prefix, series):
     return bucket_prefix + series.replace(".", "-")
 
 
-def generate(groups, base_url, bucket_prefix, asset_url=""):
-    """General overview: all series, absolute links into the buckets."""
+def release_href(base_url, bucket, name, release_url):
+    """Link to a release: <release_url>/<name>/ (e.g. the CDN's /releases/)
+    if given, else directly into the bucket."""
+    if release_url:
+        return f"{release_url}/{name}/"
+    return f"{base_url}/{bucket}/{name}/index.html"
+
+
+def generate(groups, base_url, bucket_prefix, asset_url="", release_url=""):
+    """General overview: all series, absolute links to the releases."""
     body = [CURRENT_HTML]
     for series, (releases, extras) in groups.items():
         bucket = bucket_name(bucket_prefix, series)
         body.append(f"<h2>{html.escape(series_title(series))}</h2>")
         body.extend(table(
-            (f"{base_url}/{bucket}/{name}/index.html", name)
+            (release_href(base_url, bucket, name, release_url), name)
             for name in releases + extras))
     return page("OpenWrt release archive", body, asset_url)
 
 
-def generate_series(series, releases, extras, overview_url, asset_url=""):
-    """Per-series overview for the bucket root, relative links."""
+def generate_series(series, releases, extras, overview_url, asset_url="",
+                    release_url=""):
+    """Per-series overview for the bucket root; relative links into the
+    bucket, or to <release_url>/<name>/ if given."""
     body = []
     if overview_url:
         body.append(f'<p>Other releases: <a href="{html.escape(overview_url)}">'
                     "OpenWrt release archive</a>. " + CURRENT_HTML[3:])
     else:
         body.append(CURRENT_HTML)
-    body.extend(table((f"{name}/index.html", name) for name in releases + extras))
+    body.extend(table(
+        (f"{release_url}/{name}/" if release_url else f"{name}/index.html", name)
+        for name in releases + extras))
     return page(series_title(series) + " archive", body, asset_url)
 
 
@@ -161,8 +174,9 @@ def main():
         description="Generate the release archive overview page.")
     parser.add_argument("output_dir", help="directory to write index.html to")
     parser.add_argument(
-        "--base-url", default="https://nbg1.your-objectstorage.com",
-        help="object storage URL the buckets are below (default: %(default)s)")
+        "--base-url", default="https://downloads.openwrt.org",
+        help="URL the buckets are below, i.e. the CDN's bucket paths "
+             "(default: %(default)s)")
     parser.add_argument(
         "--bucket-prefix", default="openwrt-",
         help="bucket name prefix, followed by the series with - instead of . "
@@ -174,6 +188,11 @@ def main():
         "--asset-url", default="",
         help="reference style.css and openwrt_logo.svg below this URL "
              "instead of embedding them")
+    parser.add_argument(
+        "--release-url", default="",
+        help="link releases as <URL>/<release>/ (e.g. "
+             "https://downloads.openwrt.org/releases) instead of directly "
+             "into the buckets")
     parser.add_argument(
         "--bucket-assets", action="store_true",
         help="per-series pages reference the assets in their own bucket "
@@ -187,12 +206,14 @@ def main():
     base_url = args.base_url.rstrip("/")
     groups = group(read_list(args.list))
     write(args.output_dir,
-          generate(groups, base_url, args.bucket_prefix, args.asset_url))
+          generate(groups, base_url, args.bucket_prefix, args.asset_url,
+                   args.release_url.rstrip("/")))
     for series, (releases, extras) in groups.items():
         bucket = bucket_name(args.bucket_prefix, series)
         asset_url = f"{base_url}/{bucket}" if args.bucket_assets else args.asset_url
         write(os.path.join(args.output_dir, bucket),
-              generate_series(series, releases, extras, args.overview_url, asset_url))
+              generate_series(series, releases, extras, args.overview_url, asset_url,
+                              args.release_url.rstrip("/")))
 
 
 if __name__ == "__main__":

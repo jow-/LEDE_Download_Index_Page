@@ -62,9 +62,11 @@ without following symlinks, e.g. plain `rclone copy` without `-L`).
 
 The archived releases are listed in `archive-releases.txt`, stored in one
 bucket per series (`openwrt-19-07`, ...). `generate-releases.sh` generates the
-pages for all of them (with `--link-index`, `--link-symlinks`, and
-`--unsupported` for end-of-life series) plus the overviews, and uploads them
-with rclone if a remote is given:
+pages for all of them (with `--link-symlinks`, and `--unsupported` for
+end-of-life series) plus the overviews, and uploads them with rclone if a
+remote is given. Directories are linked as `dir/`, since the CDN (Fastly)
+appends `index.html`; that also lets tools that follow
+directory listings, like rclone's http backend, recurse through the archive:
 
 ```shell
 sudo -u mirror ./generate-releases.sh /home/mirror/downloads/releases \
@@ -76,13 +78,25 @@ sudo -u mirror ./generate-releases.sh --only 17.01,18.06 \
 sudo -u mirror ./upload-archive.sh /tmp/archive hetzner: --dry-run
 ```
 
+Reading the archive through Fastly with rclone's http backend (no
+credentials needed; `packages/` is a link to `../packages-<series>/`, so
+fetch that once per series):
+
+```shell
+rclone lsf --http-url https://downloads.openwrt.org/releases/19.07.10/ :http:
+rclone copy -P --http-url https://downloads.openwrt.org/releases/19.07.10/ :http: ./19.07.10/
+rclone copy -P --http-url https://downloads.openwrt.org/releases/packages-19.07/ :http: ./packages-19.07/
+```
+
 The output mirrors the storage (`/tmp/archive/openwrt-19-07/19.07.10/...`).
-The general overview goes to the `openwrt-overview` bucket; the "(root)"
-breadcrumb of every archive page (`--root-url`) and the per-series overviews
-link to it. `style.css`, `search.js` and `openwrt_logo.svg` are stored at the
-root of every bucket (and of `openwrt-overview`) and referenced by its pages
-(`--asset-url`) instead of being embedded, so each bucket is self-contained
-and a directory page shrinks from ~14 KB to ~1 KB. Pages are titled
+The release pages are meant to be served via the CDN (Fastly): their "(root)" breadcrumb
+(`--root-url`) points to https://downloads.openwrt.org/, and `style.css`,
+`search.js` and `openwrt_logo.svg` are copied into every release folder and
+referenced relatively (`--asset-local`), like any other release file, instead
+of being embedded. So each bucket is self-contained and a directory page
+shrinks from ~14 KB to ~1 KB. The general overview (`openwrt-overview`
+bucket) and the per-series overviews at the bucket roots use their own copies
+and are only reachable with public buckets. Pages are titled
 `/releases/<release>/` (`--virt-path`), so the data may be in any folder,
 e.g. `/home/mirror/archives/lede-17.01`.
 Only the generated indexes are ever uploaded, never data files: rclone is
@@ -92,11 +106,14 @@ be in the buckets.
 
 `generate-archive-overview.py OUTPUT_DIR` (called by `generate-releases.sh`,
 but also usable alone) turns the list into a single
-self-contained overview page, grouped by series, linking into one bucket per
-series (`https://nbg1.your-objectstorage.com/openwrt-19-07/19.07.10/index.html`;
-see `--base-url` and `--bucket-prefix`), plus a per-series overview for each
-bucket root (`OUTPUT_DIR/openwrt-19-07/index.html`, relative links, linking
-back to the general overview with `--overview-url`). It doesn't need the data.
+self-contained overview page, grouped by series, plus a per-series overview
+for each bucket root (`OUTPUT_DIR/openwrt-19-07/index.html`, linking back to
+the general overview with `--overview-url`). It doesn't need the data.
+`generate-releases.sh` makes all links go through the CDN, never to the
+bucket host: releases are linked as
+`https://downloads.openwrt.org/releases/19.07.10/` (`--release-url`), and the
+overview pages and their assets are reached via the CDN's bucket paths
+(`https://downloads.openwrt.org/openwrt-19-07/index.html`, `--base-url`).
 
 `--virt-path PATH` sets the URL path shown in titles and
 breadcrumbs when it can't be derived from the directory names.

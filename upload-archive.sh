@@ -61,15 +61,18 @@ for dir in "$OUTPUT_DIR/$BUCKET_PREFIX"*/; do
     fi
     found=1
     echo "upload $bucket"
-    # Only ever upload the generated indexes and the bucket's assets (at its
-    # root, hence the leading /), never data files: the --include rules
+    # Only ever upload the generated indexes and the assets (at the bucket
+    # root for the series overview, and in every release folder for the
+    # release pages; the leading / anchors the rules to the bucket root),
+    # never data files: the --include rules
     # exclude everything else, even if the output dir contains other files.
     # (index.main.html is for the primary server.)
     # --no-traverse: only a few files go into huge buckets, so don't list the
     # destination.
     rclone copy -P --no-traverse --s3-no-check-bucket \
         --include index.html --include .overview.json --include .targets.json \
-        --include /style.css --include /search.js --include /openwrt_logo.svg \
+        --include "/style.css" --include "/search.js" --include "/openwrt_logo.svg" \
+        --include "/*/style.css" --include "/*/search.js" --include "/*/openwrt_logo.svg" \
         "$@" "$dir" "$REMOTE$bucket/"
 done
 
