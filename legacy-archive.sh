@@ -63,9 +63,11 @@ if [ -n "$DOWNLOAD" ]; then
         # rclone's http backend follows the directory listing links.
         # The archived files never change, so skip the ones we have
         # (--ignore-existing) and don't HEAD every file for its size and
-        # date (--http-no-head): a re-run only fetches the listings.
+        # date (--http-no-head): a re-run only fetches the listings. The
+        # trailing / marks the path as a directory; without HEAD, rclone
+        # would take "kamikaze" for a file and save the listing page.
         rclone copy -P --http-url "$SOURCE_URL" --http-no-head --ignore-existing \
-            --checkers 16 ":http:$cn" "$DATA_DIR/$cn" "$@"
+            --checkers 16 ":http:$cn/" "$DATA_DIR/$cn" "$@"
     done
 fi
 
